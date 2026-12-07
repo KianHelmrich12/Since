@@ -10,7 +10,7 @@
 
 namespace since {
 
-constexpr int kConfigSchemaVersion = 2;  // v2: autoUpdate
+constexpr int kConfigSchemaVersion = 3;  // v2: autoUpdate, v3: language
 
 // Grenzen (Bytes bzw. Zeichen, siehe validate())
 constexpr size_t kMaxNameChars = 32;
@@ -28,6 +28,9 @@ enum class Layout { kStandard, kMinimal };
 // 1× täglich nach Mitternacht). kInterval: fest alle intervalMinutes.
 enum class UpdateMode { kAuto, kInterval };
 
+// Sprache der Display-Texte (das Portal bleibt deutsch). JSON: "de" | "en".
+enum class Language { kDe, kEn };
+
 struct Config {
   int schemaVersion = kConfigSchemaVersion;
   std::string name;
@@ -44,6 +47,7 @@ struct Config {
   bool ntp = false;
   bool portalSecure = true;  // Hotspot mit zufälligem WPA2-Passwort
   bool autoUpdate = true;    // signierte Firmware-Updates von GitHub automatisch installieren
+  Language language = Language::kDe;  // Sprache der Display-Texte
 };
 
 Config defaultConfig();
@@ -91,5 +95,7 @@ int utf8Length(const std::string& s);
 
 const char* layoutName(Layout l);
 const char* updateModeName(UpdateMode m);
+const char* languageName(Language l);  // "de" | "en"
+bool parseLanguage(const char* s, Language* out);
 
 }  // namespace since

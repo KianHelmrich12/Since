@@ -135,7 +135,7 @@ static void test_status_codes() {
   TEST_ASSERT_TRUE(applyJson("[1,2]", &c).status == ConfigStatus::kInvalidJson);
   TEST_ASSERT_TRUE(applyJson("{", &c).status == ConfigStatus::kInvalidJson);
   TEST_ASSERT_TRUE(applyJson("{\"name\":1}", &c).status == ConfigStatus::kWrongType);
-  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":3}", &c).status ==
+  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":4}", &c).status ==
                    ConfigStatus::kUnsupportedVersion);
   TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":0}", &c).status ==
                    ConfigStatus::kUnsupportedVersion);
@@ -198,6 +198,68 @@ static void test_migration_v1_to_v2() {
   TEST_ASSERT_TRUE(toJson(c, false).find("\"autoUpdate\":false") != std::string::npos);
 }
 
+static void test_migration_v1_to_v3() {
+  // v1 läuft über v1→v2→v3: autoUpdate an, Sprache Deutsch
+  Config c = defaultConfig();
+  c.autoUpdate = false;
+  c.language = Language::kEn;  // wird von der Migration überschrieben
+  TEST_ASSERT_TRUE(applyJson(readFile(kFixtures + "/valid/legacy_v1.json"), &c).ok());
+  TEST_ASSERT_TRUE(c.autoUpdate);
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+  TEST_ASSERT_TRUE(toJson(c, false).find("\"schemaVersion\":3") != std::string::npos);
+}
+
+static void test_migration_v2_to_v3() {
+  Config c = defaultConfig();
+  c.language = Language::kEn;
+  const ConfigResult r = applyJson(readFile(kFixtures + "/valid/legacy_v2.json"), &c);
+  TEST_ASSERT_TRUE(r.ok());
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+  TEST_ASSERT_FALSE(c.autoUpdate);  // v2-Wert bleibt erhalten
+  TEST_ASSERT_EQUAL(kConfigSchemaVersion, c.schemaVersion);
+  TEST_ASSERT_EQUAL_STRING("Mila", c.name.c_str());
+  // v2 mit Sprache (z. B. von einer neueren App) übernimmt sie
+  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":2,\"language\":\"en\"}", &c).ok());
+  TEST_ASSERT_TRUE(c.language == Language::kEn);
+  // v2 ohne Sprache setzt Deutsch
+  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":2}", &c).ok());
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+}
+
+static void test_language_field() {
+  Config c = defaultConfig();
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+  TEST_ASSERT_TRUE(toJson(c, false).find("\"language\":\"de\"") != std::string::npos);
+  TEST_ASSERT_TRUE(applyJson(readFile(kFixtures + "/valid/full.json"), &c).ok());
+  TEST_ASSERT_TRUE(c.language == Language::kEn);
+  TEST_ASSERT_TRUE(toJson(c, false).find("\"language\":\"en\"") != std::string::npos);
+  // v3-Teilupdate ohne Sprache lässt sie unverändert
+  TEST_ASSERT_TRUE(applyJson("{\"name\":\"Ben\"}", &c).ok());
+  TEST_ASSERT_TRUE(c.language == Language::kEn);
+  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":3,\"name\":\"Ben\"}", &c).ok());
+  TEST_ASSERT_TRUE(c.language == Language::kEn);
+  TEST_ASSERT_TRUE(applyJson("{\"language\":\"de\"}", &c).ok());
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+  // unbekannte Sprache: invalid, falscher Typ: wrong_type; Config bleibt unverändert
+  ConfigResult r = applyJson(readFile(kFixtures + "/invalid/bad_language.json"), &c);
+  TEST_ASSERT_TRUE(r.status == ConfigStatus::kInvalid);
+  TEST_ASSERT_TRUE(hasIssue(r, "language", "invalid"));
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+  r = applyJson("{\"language\":\"EN\"}", &c);
+  TEST_ASSERT_TRUE(hasIssue(r, "language", "invalid"));
+  r = applyJson("{\"language\":\"\"}", &c);
+  TEST_ASSERT_TRUE(hasIssue(r, "language", "invalid"));
+  r = applyJson("{\"language\":1}", &c);
+  TEST_ASSERT_TRUE(r.status == ConfigStatus::kWrongType);
+  TEST_ASSERT_TRUE(hasIssue(r, "language", "wrong_type"));
+  TEST_ASSERT_TRUE(c.language == Language::kDe);
+  Language l = Language::kDe;
+  TEST_ASSERT_TRUE(parseLanguage("en", &l) && l == Language::kEn);
+  TEST_ASSERT_FALSE(parseLanguage("fr", &l));
+  TEST_ASSERT_EQUAL_STRING("de", languageName(Language::kDe));
+  TEST_ASSERT_EQUAL_STRING("en", languageName(Language::kEn));
+}
+
 static void test_utf8_length() {
   TEST_ASSERT_EQUAL(0, utf8Length(""));
   TEST_ASSERT_EQUAL(4, utf8Length("Jörg"));
@@ -255,6 +317,9 @@ int main(int, char**) {
   RUN_TEST(test_name_length_counts_codepoints);
   RUN_TEST(test_displayable_chars);
   RUN_TEST(test_migration_v1_to_v2);
+  RUN_TEST(test_migration_v1_to_v3);
+  RUN_TEST(test_migration_v2_to_v3);
+  RUN_TEST(test_language_field);
   RUN_TEST(test_utf8_length);
   RUN_TEST(test_iso_parse_format);
   RUN_TEST(test_wifi_password_follows_ssid);
