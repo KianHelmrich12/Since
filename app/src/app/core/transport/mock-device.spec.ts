@@ -47,6 +47,23 @@ describe('MockDevice', () => {
     expect(d.config.wifiPassword).toBe('geheim123');
   });
 
+  it('setConfig stores the display language and rejects unknown ones', () => {
+    const d = device();
+    const send = (data: unknown) => d.handle(JSON.stringify({ id: 4, op: 'setConfig', data }));
+    expect((d.handle('{"id":1,"op":"getConfig"}')['data'] as { language: string }).language).toBe(
+      'de',
+    );
+    expect((send({ language: 'en' })['data'] as { language: string }).language).toBe('en');
+    expect(d.config.language).toBe('en');
+    expect(send({ language: 'fr' })).toEqual({
+      id: 4,
+      ok: false,
+      error: 'invalid',
+      issues: [{ field: 'language', code: 'invalid' }],
+    });
+    expect(d.config.language).toBe('en');
+  });
+
   it('setConfig maps config errors to protocol error codes', () => {
     const d = device();
     const send = (data: unknown) => d.handle(JSON.stringify({ id: 9, op: 'setConfig', data }));

@@ -27,6 +27,7 @@ const ISSUE_TEXT: Record<string, string> = {
   'tz:too_long': `Die Zeitzone ist länger als ${MAX_TZ_BYTES} Bytes. Wähle eine Vorgabe.`,
   'tz:invalid': 'Das ist keine gültige POSIX-Zeitzone. Beispiel: CET-1CEST,M3.5.0,M10.5.0/3.',
   'layout:invalid': 'Dieses Layout kennt das Gerät nicht. Wähle Standard oder Minimal.',
+  'language:invalid': 'Diese Sprache kennt das Gerät nicht. Wähle Deutsch oder English.',
   'update.mode:invalid': 'Diesen Aktualisierungsmodus kennt das Gerät nicht.',
   'update.intervalMinutes:out_of_range': `Das Intervall muss zwischen ${MIN_INTERVAL_MINUTES} und ${MAX_INTERVAL_MINUTES} Minuten liegen.`,
   'wifi.ssid:too_long': `Die SSID ist länger als ${MAX_SSID_BYTES} Bytes. Prüfe den Netzwerknamen.`,

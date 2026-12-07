@@ -141,14 +141,14 @@ void drawSetup(const since::ScreenModel& m) {
   g_u8g2.setFont(u8g2_font_fub30_tf);
   left(m.title, x, 90);
   g_u8g2.setFont(u8g2_font_helvB18_tf);
-  left("1. QR-Code scannen oder", x, 160);
+  left(m.hint, x, 160);
   left(m.subtitle, x, 196);
   g_u8g2.setFont(u8g2_font_helvR18_tf);
   left(m.headline, x, 232);
   left("2. " + m.line1, x, 290);
   g_u8g2.setFont(u8g2_font_helvR14_tf);
   left(m.line2, x, 350);
-  left("Ende nach 10 min ohne Aktivität.", x, kH - 40);
+  left(m.footer, x, kH - 40);
 }
 
 }  // namespace

@@ -96,13 +96,14 @@ Maßgeblich sind `firmware/lib/since_core/src/config.h` und die Fixtures in `sha
 
 | Feld | Typ | Default | Regeln |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | eine neuere Version wird abgelehnt |
+| `schemaVersion` | int | 3 | eine neuere Version wird abgelehnt; ältere werden migriert (v1→v2: `autoUpdate` = true, v2→v3: `language` = `"de"`) |
 | `name` | string | `""` | ≤ 32 Zeichen, nur druckbares Latin-1 (`unsupported_char`) |
 | `occasion` | string | `""` | ≤ 64 Zeichen, nur druckbares Latin-1 |
 | `event` | string | `""` | `YYYY-MM-DDTHH:MM[:SS]` in Lokalzeit; `""` = kein Ereignis |
 | `tz` | string | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX-TZ, ≤ 64 Bytes |
 | `layout` | `"standard"` \| `"minimal"` | `standard` | |
 | `showTime` | bool | false | zeigt zusätzlich die Stunden |
+| `language` | `"de"` \| `"en"` | `de` | Sprache der Display-Texte (ab v3); das Portal bleibt deutsch. Andere Werte: `invalid` |
 | `update.mode` | `"auto"` \| `"interval"` | `auto` | |
 | `update.intervalMinutes` | int | 60 | 10–1440, wird nur bei `interval` geprüft |
 | `wifi.ssid` | string | `""` | ≤ 32 Bytes |
@@ -110,3 +111,4 @@ Maßgeblich sind `firmware/lib/since_core/src/config.h` und die Fixtures in `sha
 | `wifi.passwordSet` | bool | – | nur in Antworten |
 | `ntp` | bool | false | erfordert `wifi.ssid` |
 | `portalSecure` | bool | true | Hotspot mit zufälligem WPA2-Passwort, das das Display anzeigt |
+| `autoUpdate` | bool | true | signierte Firmware-Updates beim NTP-Sync automatisch installieren (ab v2) |

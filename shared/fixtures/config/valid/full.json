@@ -1,11 +1,12 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "name": "Mila",
   "occasion": "seit deiner Geburt",
   "event": "2023-03-12T08:15",
   "tz": "CET-1CEST,M3.5.0,M10.5.0/3",
   "layout": "standard",
   "showTime": false,
+  "language": "en",
   "update": {
     "mode": "auto",
     "intervalMinutes": 60

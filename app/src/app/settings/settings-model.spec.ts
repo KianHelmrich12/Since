@@ -1,7 +1,15 @@
 import { applyJson, defaultConfig, toJson } from '../core/config/config';
 import { readFixture } from '../core/config/fixtures.testing';
 import { issueMessage } from '../core/messages';
-import { CUSTOM_TZ, emptyForm, formKeyFor, fromApi, toPatch, validateForm } from './settings-model';
+import {
+  CUSTOM_TZ,
+  LANGUAGES,
+  emptyForm,
+  formKeyFor,
+  fromApi,
+  toPatch,
+  validateForm,
+} from './settings-model';
 
 const full = () => applyJson(readFixture('valid', 'full.json'), defaultConfig()).config!;
 
@@ -77,7 +85,7 @@ describe('settings model', () => {
     form.autoUpdate = false;
     const patch = toPatch(form);
     expect(patch.autoUpdate).toBe(false);
-    expect(patch.schemaVersion).toBe(2);
+    expect(patch.schemaVersion).toBe(3);
     const r = applyJson(patch, full());
     expect(r.status).toBe('ok');
     expect(r.config!.autoUpdate).toBe(false);
@@ -86,5 +94,25 @@ describe('settings model', () => {
     const ohneWlan = emptyForm();
     ohneWlan.autoUpdate = true;
     expect(validateForm(ohneWlan)).toEqual([]);
+  });
+
+  it('maps the display language between API, form and patch', () => {
+    expect(emptyForm().language).toBe('de');
+    expect(LANGUAGES.map((l) => l.label)).toEqual(['Deutsch', 'English']);
+    const api = toJson(full(), false);
+    expect(fromApi(api).language).toBe('en');
+    // Firmware vor Schema v3 schickt keine Sprache: wie die Migration v2 → v3 Deutsch
+    const { language: _weg, ...v2 } = api;
+    expect(fromApi(v2 as typeof api).language).toBe('de');
+
+    const form = fromApi(api);
+    form.language = 'de';
+    expect(toPatch(form).language).toBe('de');
+    const r = applyJson(toPatch(form), full());
+    expect(r.config!.language).toBe('de');
+    expect(formKeyFor('language', form)).toBe('language');
+    form.language = 'fr' as typeof form.language;
+    expect(validateForm(form)).toEqual([{ field: 'language', code: 'invalid' }]);
+    expect(issueMessage({ field: 'language', code: 'invalid' })).toContain('Deutsch oder English');
   });
 });

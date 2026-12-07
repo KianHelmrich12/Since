@@ -3,7 +3,8 @@
 #  1. Alle Gerätefonts enthalten die nötigen Zeichen (Umlaute, ß, ·, », «, ASCII).
 #  2. Durchlauf: Einschalten → Taste 1 → Config + Uhrzeit per API → Fertig → Display zeigt
 #     den Namen; Zeitraffer bis zum Geburtstag; Taste 3; Knopfzelle raus.
-#  3. Boot-Wächter: status.diag, Absturz, Absturzschleife mit Pause, Update mit Bestätigung,
+#  3. Englische Anzeige (Config "language": "en"): Kopfzeile, Banner und Glyphen.
+#  4. Boot-Wächter: status.diag, Absturz, Absturzschleife mit Pause, Update mit Bestätigung,
 #     fehlerhaftes Update mit Rollback (gleiche Logik wie src/boot_guard.cpp).
 #  4. Temperatur: bei −5 °C kein Neuzeichnen, stündlicher neuer Versuch, Hysterese bis 2 °C,
 #     bei 20 °C wird gezeichnet; status.temperatureC (since_core/temperature.h).
@@ -117,6 +118,52 @@ def shot(dev, name):
         f.write(dev.png)
 
 
+def english_checks(dev):
+    """Gleicher Ablauf mit englischer Anzeige: Sprache per Portal-API, echtes Rendering."""
+    r = dev.wake("key0")
+    check(r["setup"], "Taste 1 startet den Setup-Modus (englische Anzeige)")
+    check(r["screen"]["title"] == "Einrichtung", "Setup-Bildschirm bis zum Speichern deutsch")
+    resp = dev.api("setConfig", json.dumps({"language": "fr"}))
+    check(resp["http"] == 400 and "language" in resp["body"], "unbekannte Sprache wird abgelehnt")
+    # Ereignis rund 3 Jahre, 2 Monate und 14 Tage zurück: alle drei Einheiten sichtbar
+    import datetime as dt
+    today = dt.datetime.fromtimestamp(dev.world, dt.timezone.utc).date()
+    month = today.month - 2
+    year = today.year - 3 - (1 if month < 1 else 0)
+    month = month + 12 if month < 1 else month
+    event = dt.date(year, month, min(today.day, 28)) - dt.timedelta(days=14)
+    resp = dev.api("setConfig", json.dumps({"language": "en", "layout": "standard",
+                                             "occasion": "since you were born",
+                                             "event": event.isoformat() + "T08:15"}))
+    check(resp["http"] == 200 and json.loads(resp["body"])["language"] == "en",
+          "Sprache Englisch per Portal-API gespeichert")
+    dev.api("setTime", json.dumps({"epoch": int(dev.world)}))
+    dev.api("exitSetup")
+    dev.advance(5)
+    s = dev.awake_state["screen"]
+    check(s["kind"] in ("standard", "milestone"), "englische Anzeige im Standard-Layout: " + s["kind"])
+    check("years" in s["headline"] and "·" in s["headline"],
+          "englische Kopfzeile mit „years“ und Trennpunkten: " + s["headline"])
+    check(s["line1"].startswith("since ") and event.strftime("%b") in s["line1"],
+          "englische Datumszeile: " + s["line1"])
+    check("days" in s["line2"] and "weeks" in s["line2"], "englische Gesamttage: " + s["line2"])
+    texts = "".join(s.get(k, "") for k in ("title", "subtitle", "headline", "line1", "line2", "banner"))
+    missing = dev.lib.emu_missing_glyphs(texts.encode()).decode()
+    check(missing == "", "Fonts enthalten alle Zeichen der englischen Anzeige"
+          + ("" if not missing else ":\n" + missing))
+    ratio = white_ratio(dev)
+    check(0.80 < ratio < 0.995, "englisches Bild enthält Text (Weißanteil %.3f)" % ratio)
+    shot(dev, "07-english")
+    # zurück auf Deutsch für die folgenden Prüfungen
+    dev.wake("key0")
+    resp = dev.api("setConfig", json.dumps({"language": "de"}))
+    check(resp["http"] == 200, "Sprache zurück auf Deutsch")
+    dev.api("exitSetup")
+    dev.advance(5)
+    check("Jahre" in dev.awake_state["screen"]["headline"],
+          "deutsche Kopfzeile: " + dev.awake_state["screen"]["headline"])
+
+
 def main():
     so = emulator.build()
     state = os.path.join(tempfile.mkdtemp(), "nvs.json")
@@ -188,6 +235,7 @@ def main():
     check(r["screen"]["kind"] == "settime", "Knopfzelle raus → „Uhrzeit einstellen“")
     shot(dev, "06-uhrzeit-einstellen")
 
+    english_checks(dev)
     boot_guard_checks(dev)
     temperature_checks(dev)
 
