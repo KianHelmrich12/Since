@@ -14,9 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 STATE = {
     "config": {
-        "schemaVersion": 1, "name": "Mila", "occasion": "seit deiner Geburt",
+        "schemaVersion": 3, "name": "Mila", "occasion": "seit deiner Geburt",
         "event": "2023-03-12T08:15", "tz": "CET-1CEST,M3.5.0,M10.5.0/3", "layout": "standard",
-        "showTime": False, "update": {"mode": "auto", "intervalMinutes": 60},
+        "showTime": False, "language": "de", "update": {"mode": "auto", "intervalMinutes": 60},
         "wifi": {"ssid": "", "passwordSet": False}, "ntp": False, "portalSecure": True,
         "autoUpdate": True,
     },
@@ -75,6 +75,10 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "applic
 
 def validate(c):
     issues = []
+    if not isinstance(c.get("language", "de"), str):
+        issues.append({"field": "language", "code": "wrong_type"})
+    elif c.get("language", "de") not in ("de", "en"):
+        issues.append({"field": "language", "code": "invalid"})
     if len(c.get("name", "")) > 32:
         issues.append({"field": "name", "code": "too_long"})
     pw = c.get("wifi", {}).get("password")

@@ -10,7 +10,7 @@ const MSG = {
 const FIELD = {
   name: 'name', occasion: 'occasion', event: 'date', tz: 'tz',
   'update.intervalMinutes': 'intervalMinutes', 'wifi.ssid': 'ssid',
-  'wifi.password': 'password', ntp: 'ntp', layout: 'layout'
+  'wifi.password': 'password', ntp: 'ntp', layout: 'layout', language: 'language'
 };
 
 function toast(t, err) {
@@ -49,6 +49,7 @@ function fill(c) {
   const preset = [...f.tzp.options].some((o) => o.value === c.tz);
   f.tzp.value = preset ? c.tz : ''; f.tz.value = c.tz;
   f.layout.value = c.layout; f.showTime.checked = c.showTime;
+  f.language.value = c.language || 'de';
   f.mode.value = c.update.mode; f.intervalMinutes.value = c.update.intervalMinutes;
   f.ssid.value = c.wifi.ssid; f.password.value = '';
   f.password.placeholder = c.wifi.passwordSet ? '•••••• (gespeichert)' : '';
@@ -62,6 +63,7 @@ function collect() {
     name: f.name.value.trim(), occasion: f.occasion.value.trim(),
     event: f.date.value ? f.date.value + 'T' + (f.time.value || '00:00') : '',
     tz: f.tzp.value || f.tz.value.trim(), layout: f.layout.value, showTime: f.showTime.checked,
+    language: f.language.value,
     update: { mode: f.mode.value, intervalMinutes: Number(f.intervalMinutes.value) || 60 },
     wifi: { ssid: f.ssid.value }, ntp: f.ntp.checked, portalSecure: f.portalSecure.checked,
     autoUpdate: f.autoUpdate.checked
