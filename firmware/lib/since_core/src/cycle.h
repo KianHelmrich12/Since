@@ -9,6 +9,7 @@
 #include "civil.h"
 #include "config.h"
 #include "screen.h"
+#include "temperature.h"
 
 namespace since {
 
@@ -21,6 +22,9 @@ struct CycleInputs {
   bool brownout = false;        // Reset-Grund Unterspannung
   bool forceRedraw = false;     // Einschalten, Taste 2, nach Setup
   uint32_t lastFingerprint = 0;
+  // --- Temperatur (temperature.h)
+  Temperature temperature;          // DS3231, einmal pro Aufwachen gelesen
+  bool temperatureBlocked = false;  // Ergebnis des vorigen Zyklus (für die Hysterese)
 };
 
 struct CycleResult {
@@ -29,6 +33,10 @@ struct CycleResult {
   ScreenModel model;
   uint32_t fingerprint = 0;  // nach dem Zyklus zu merken (unverändert, wenn nicht gezeichnet)
   Epoch nextWakeUtc = 0;
+  // --- Temperatur: true = Display außerhalb des Betriebsbereichs, nicht gezeichnet (altes
+  // Bild bleibt), nächster Versuch spätestens in kDisplayTempRetryS. Zu merken für den nächsten
+  // Zyklus (CycleInputs::temperatureBlocked).
+  bool temperatureBlocked = false;
 };
 
 CycleResult runCycle(const CycleInputs& in);

@@ -76,6 +76,8 @@ std::string statusJson(const DeviceStatus& s) {
   doc["nowUtc"] = s.nowUtc;
   doc["lastSync"] = s.lastSync;
   doc["setupRemainingS"] = s.setupRemainingS;
+  if (s.temperatureKnown) doc["temperatureC"] = s.temperatureC;
+  else doc["temperatureC"] = nullptr;
   JsonObject u = doc["update"].to<JsonObject>();
   u["state"] = s.update.state;
   u["progress"] = s.update.progress;

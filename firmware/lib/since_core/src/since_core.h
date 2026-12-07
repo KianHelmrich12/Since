@@ -14,6 +14,7 @@
 #include "schedule.h"
 #include "screen.h"
 #include "setup.h"
+#include "temperature.h"
 #include "tz.h"
 #include "update.h"
 

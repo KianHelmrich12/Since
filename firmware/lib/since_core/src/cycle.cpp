@@ -4,10 +4,25 @@
 #include "schedule.h"
 
 namespace since {
+namespace {
+
+// Temperatur außerhalb des Display-Bereichs: nicht zeichnen, das alte Bild bleibt stehen.
+// Ein erzwungenes Neuzeichnen geht nicht verloren: Fingerprint 0 erzwingt es beim ersten
+// Zyklus im erlaubten Bereich. Stündlich erneut prüfen.
+void applyTemperatureBlock(const CycleInputs& in, CycleResult* r) {
+  r->draw = false;
+  r->fingerprint = in.forceRedraw ? 0 : in.lastFingerprint;
+  const Epoch retry = in.nowUtc + kDisplayTempRetryS;
+  if (r->nextWakeUtc > retry) r->nextWakeUtc = retry;
+}
+
+}  // namespace
 
 CycleResult runCycle(const CycleInputs& in) {
   CycleResult r;
-  r.level = in.brownout ? BatteryLevel::kCritical : batteryLevel(in.batteryMv, in.previousLevel);
+  // Akku in der Kälte korrigiert (temperature.h), sonst unverändert
+  const int batteryMv = batteryCompensatedMv(in.batteryMv, in.temperature);
+  r.level = in.brownout ? BatteryLevel::kCritical : batteryLevel(batteryMv, in.previousLevel);
   const bool critical = r.level == BatteryLevel::kCritical;
   const bool lostPower = in.rtcLostPower || in.nowUtc == 0;
 
@@ -17,7 +32,7 @@ CycleResult runCycle(const CycleInputs& in) {
     ScreenInputs si;
     si.config = in.config;
     si.nowUtc = in.nowUtc;
-    si.batteryMv = in.batteryMv;
+    si.batteryMv = batteryMv;
     si.battery = r.level;
     si.rtcLostPower = lostPower;
     r.model = buildScreen(si);
@@ -28,6 +43,11 @@ CycleResult runCycle(const CycleInputs& in) {
 
   // Ohne gültige Uhrzeit kein sinnvoller Alarm: nur Tasten bzw. täglicher Timer.
   r.nextWakeUtc = lostPower ? in.nowUtc + kMaxSleepS : nextWakeUtc(in.config, in.nowUtc, critical);
+
+  // --- Temperatur: Display nur im Betriebsbereich ansteuern (temperature.h)
+  r.temperatureBlocked = displayTemperatureBlocked(in.temperature, in.temperatureBlocked);
+  if (r.temperatureBlocked) applyTemperatureBlock(in, &r);
+  // --- Ende Temperatur
   return r;
 }
 
