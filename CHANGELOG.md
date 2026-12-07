@@ -5,6 +5,34 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 ### Added
+- **Firmware-Updates über das Netz (OTA) von GitHub:**
+  - signiertes Update-Manifest (Ed25519, Monocypher)
+  - HTTPS mit CA-Bundle, Prüfung von SHA-256 und Größe, Akku-Grenze 40 %
+  - automatische Prüfung beim wöchentlichen NTP-Sync (`autoUpdate`)
+  - manuell im Portal, in der App und per BLE (`updateCheck`/`updateStart`)
+- **Boot-Schutz:** Eine neue Firmware bestätigt sich nach dem ersten vollständigen Zyklus, sonst Rollback nach 3 Starts; Pause bei Absturzschleifen; Diagnose (`status.diag`).
+- **Release-Pipeline:**
+  - die Version kommt aus dem Git-Tag
+  - Firmware, LittleFS und APK werden gebaut und das Manifest signiert
+  - GitHub Release und GitHub Pages (Update-Kanal, Web-Flasher, `app/latest.json`)
+  - Probelauf bei jedem PR
+- **App:**
+  - Firmware-Update mit Fortschritt
+  - Diagnose
+  - Schalter „Updates automatisch installieren“
+  - Hinweis auf eine neue App-Version
+- **Config-Schema v2** (`autoUpdate`) mit Migration von v1.
+- **Repo:**
+  - SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, README.en.md, `docs/production.md`, `docs/release.md`
+  - REUSE-Konformität, Dependabot, Issue- und PR-Vorlagen
+  - Linkprüfung in der CI
+- Emulator: Boot-Schutz, simulierte Abstürze und Rollback.
+
+### Changed
+- Alle Firmware-Bibliotheken sind exakt gepinnt. Adafruit GFX 2.0.0 hat den Build gebrochen.
+- CI modernisiert (aktuelle Action-Versionen, Concurrency, Python-, REUSE- und Link-Prüfung).
+
+### Added
 - Geräte-Emulator im Browser (`tools/emulator.py`):
   - echtes Firmware-Rendering mit den echten Fonts, Tasten, Zeitraffer, Akku, RTC-Verlust
   - Portal und BLE-RPC für die App (`?transport=emu`)
