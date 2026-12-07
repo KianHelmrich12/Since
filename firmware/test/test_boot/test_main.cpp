@@ -52,9 +52,9 @@ struct Sim {
     BootContext ctx;
     ctx.reason = reason;
     ctx.runningSlot = running;
-    ctx.runningVersion = version();
+    ctx.runningImage = version();
     ctx.previousAvailable = !versionIn[idx(other(running))].empty();
-    ctx.previousVersion = versionIn[idx(other(running))];
+    ctx.previousImage = versionIn[idx(other(running))];
     ctx.volatileValid = rtcValid;
     ctx.previousBootCount = rtcBootCount;
     ctx.newImageBoot = switched && idfNew;
@@ -148,11 +148,11 @@ void test_diag_fields() {
 
 void test_valid_image_deep_sleep_no_writes() {
   BootState s;
-  s.confirmedVersion = "1.0.0";
+  s.confirmedImage = "1.0.0";
   BootContext ctx;
   ctx.reason = ResetReason::kDeepSleep;
   ctx.runningSlot = "app0";
-  ctx.runningVersion = "1.0.0";
+  ctx.runningImage = "1.0.0";
   ctx.previousAvailable = true;
   const BootDecision d = onBoot(s, ctx);
   TEST_ASSERT_EQUAL(static_cast<int>(BootAction::kRun), static_cast<int>(d.action));
@@ -176,17 +176,17 @@ void test_many_deep_sleep_wakes_never_roll_back() {
   }
   TEST_ASSERT_EQUAL(0, sim.rollbacks);
   TEST_ASSERT_EQUAL(51, sim.rtcBootCount);
-  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedImage.c_str());
 }
 
 void test_first_cycle_records_confirmed_version() {
   Sim sim;
   sim.boot(ResetReason::kPowerOn);
-  TEST_ASSERT_EQUAL_STRING("", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("", sim.nvs.confirmedImage.c_str());
   TEST_ASSERT_FALSE(sim.complete(false));  // ohne Zeichnen keine Bestätigung
-  TEST_ASSERT_EQUAL_STRING("", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("", sim.nvs.confirmedImage.c_str());
   TEST_ASSERT_FALSE(sim.complete(true));  // war nicht unbestätigt → kein markValid
-  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedImage.c_str());
 }
 
 // --- Update bestätigt sich
@@ -195,14 +195,14 @@ void test_install_marks_pending() {
   BootState s;
   s.rolledBack = true;
   s.failStreak = 2;
-  s.confirmedVersion = "1.0.0";
+  s.confirmedImage = "1.0.0";
   const BootState n = onInstalled(s, "app1");
   TEST_ASSERT_TRUE(n.pendingVerify);
   TEST_ASSERT_EQUAL(0, n.attempts);
   TEST_ASSERT_EQUAL_STRING("app1", n.pendingSlot.c_str());
   TEST_ASSERT_FALSE(n.rolledBack);
   TEST_ASSERT_EQUAL(0, n.failStreak);
-  TEST_ASSERT_EQUAL_STRING("1.0.0", n.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.0.0", n.confirmedImage.c_str());
 }
 
 void test_update_confirms_after_first_cycle() {
@@ -220,7 +220,7 @@ void test_update_confirms_after_first_cycle() {
   TEST_ASSERT_FALSE(sim.nvs.pendingVerify);
   TEST_ASSERT_EQUAL(0, sim.nvs.attempts);
   TEST_ASSERT_EQUAL_STRING("", sim.nvs.pendingSlot.c_str());
-  TEST_ASSERT_EQUAL_STRING("1.1.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.1.0", sim.nvs.confirmedImage.c_str());
   TEST_ASSERT_FALSE(sim.diag.pendingVerify);
   TEST_ASSERT_FALSE(sim.diag.rolledBack);
   // danach normale Weckzyklen ohne Zählen
@@ -285,7 +285,7 @@ void test_rollback_after_three_panics() {
   sim.boot(ResetReason::kDeepSleep);
   TEST_ASSERT_TRUE(sim.diag.rolledBack);
   TEST_ASSERT_EQUAL(1, sim.rollbacks);
-  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedImage.c_str());
 }
 
 void test_rollback_counts_watchdog_and_mixed_resets() {
@@ -338,7 +338,7 @@ void test_brownout_loop_on_pending_image_rolls_back() {
   TEST_ASSERT_EQUAL(1, sim.rollbacks);
   TEST_ASSERT_TRUE(sim.diag.rolledBack);
   TEST_ASSERT_FALSE(sim.diag.pendingVerify);  // Vorversion ist kein neues Update
-  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.0.0", sim.nvs.confirmedImage.c_str());
 }
 
 void test_rollback_without_previous_image_stays() {
@@ -365,7 +365,7 @@ void test_rollback_without_previous_image_stays() {
   TEST_ASSERT_TRUE(sim.lastRollbackUnavailable);
   TEST_ASSERT_TRUE(sim.complete());
   TEST_ASSERT_FALSE(sim.nvs.pendingVerify);
-  TEST_ASSERT_EQUAL_STRING("1.1.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.1.0", sim.nvs.confirmedImage.c_str());
 }
 
 void test_rollback_switch_failed_retry_without_previous() {
@@ -415,7 +415,7 @@ void test_usb_flash_while_pending_is_not_a_rollback() {
   TEST_ASSERT_FALSE(sim.nvs.pendingVerify);
   TEST_ASSERT_FALSE(sim.nvs.rolledBack);
   sim.complete();
-  TEST_ASSERT_EQUAL_STRING("2.0.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("2.0.0", sim.nvs.confirmedImage.c_str());
 }
 
 void test_pending_without_slot_counts_attempts() {
@@ -452,7 +452,7 @@ void test_second_update_after_rollback() {
   sim.boot(ResetReason::kSoftware);
   TEST_ASSERT_EQUAL_STRING("app1", sim.running.c_str());
   TEST_ASSERT_TRUE(sim.complete());
-  TEST_ASSERT_EQUAL_STRING("1.1.1", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.1.1", sim.nvs.confirmedImage.c_str());
   TEST_ASSERT_FALSE(sim.diag.rolledBack);
 }
 
@@ -484,21 +484,21 @@ void test_install_without_notify_confirms() {
   sim.install("1.1.0", false);
   sim.boot(ResetReason::kSoftware);
   TEST_ASSERT_TRUE(sim.complete());
-  TEST_ASSERT_EQUAL_STRING("1.1.0", sim.nvs.confirmedVersion.c_str());
+  TEST_ASSERT_EQUAL_STRING("1.1.0", sim.nvs.confirmedImage.c_str());
 }
 
 void test_new_image_with_same_version_is_not_pending() {
   BootState s;
-  s.confirmedVersion = "1.0.0";
+  s.confirmedImage = "1.0.0";
   BootContext ctx;
   ctx.reason = ResetReason::kSoftware;
   ctx.runningSlot = "app1";
-  ctx.runningVersion = "1.0.0";
+  ctx.runningImage = "1.0.0";
   ctx.newImageBoot = true;
   const BootDecision d = onBoot(s, ctx);
   TEST_ASSERT_FALSE(d.next.pendingVerify);
   TEST_ASSERT_FALSE(d.persist);
-  ctx.runningVersion = "1.0.1";
+  ctx.runningImage = "1.0.1";
   ctx.reason = ResetReason::kPanic;  // erster Start stürzt ab: Serie beginnt bei 1
   const BootDecision e = onBoot(s, ctx);
   TEST_ASSERT_TRUE(e.next.pendingVerify);

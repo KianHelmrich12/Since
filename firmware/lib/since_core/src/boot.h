@@ -9,6 +9,10 @@
 //   Update installiert   → onInstalled()        (Bild ist „unbestätigt“)
 //   jeder Start          → onBoot()             (Versuche zählen, ggf. Rollback/Pause)
 //   Zyklus abgeschlossen → onCycleCompleted()   (bestätigen, Absturzzähler löschen)
+//
+// „Image“-Kennungen sind undurchsichtige Strings, die ein Firmware-Bild eindeutig benennen.
+// Auf dem Gerät: die ersten 8 Byte des ELF-SHA-256 aus dem App-Header (hex), weil sich nur
+// diese auch für die *andere* Partition lesen lassen; SINCE_FW_VERSION steht dort nicht.
 #pragma once
 
 #include <string>
@@ -37,7 +41,7 @@ struct BootState {
   bool pendingVerify = false;    // installiertes Bild noch nicht bestätigt
   int attempts = 0;              // Starts des unbestätigten Bildes bisher
   std::string pendingSlot;       // Partition, in die das Update geschrieben wurde
-  std::string confirmedVersion;  // Version des zuletzt bestätigten Bildes
+  std::string confirmedImage;    // Kennung des zuletzt bestätigten Bildes
   bool rolledBack = false;       // letztes Update wurde zurückgenommen (bis zum nächsten Update)
   int failStreak = 0;            // Abstürze in Folge ohne abgeschlossenen Zyklus
 };
@@ -49,9 +53,9 @@ inline bool operator!=(const BootState& a, const BootState& b) { return !(a == b
 struct BootContext {
   ResetReason reason = ResetReason::kPowerOn;
   std::string runningSlot;      // Partition, aus der gerade gestartet wurde
-  std::string runningVersion;   // Version der laufenden Firmware
+  std::string runningImage;     // Kennung der laufenden Firmware
   bool previousAvailable = false;  // andere Partition enthält ein startbares Bild
-  std::string previousVersion;  // dessen Version (aus dem App-Header)
+  std::string previousImage;    // Kennung des Bildes in der anderen Partition
   bool volatileValid = false;   // RTC-Speicher gültig (nach Stromverlust nicht)
   int previousBootCount = 0;    // Wert aus dem RTC-Speicher (nur bei volatileValid)
   // Erster Start nach dem Umschalten der Boot-Partition (ESP-IDF-Zustand NEW/PENDING_VERIFY).
@@ -89,7 +93,7 @@ struct CycleDecision {
 // Ein Weckzyklus ist bis zum Schlafengehen durchgelaufen. displayDrawn: das Bild wurde in
 // diesem Zyklus gezeichnet. Bestätigt wird nur mit gezeichnetem Display (Vertrag), den
 // Absturzzähler löscht jeder abgeschlossene Zyklus.
-CycleDecision onCycleCompleted(const BootState& s, const std::string& runningVersion,
+CycleDecision onCycleCompleted(const BootState& s, const std::string& runningImage,
                                bool displayDrawn);
 
 // Ein Update wurde in slot geschrieben und die Boot-Partition umgeschaltet.

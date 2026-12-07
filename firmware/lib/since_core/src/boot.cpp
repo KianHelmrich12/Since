@@ -34,7 +34,7 @@ bool isUncleanReset(ResetReason r) {
 
 bool operator==(const BootState& a, const BootState& b) {
   return a.pendingVerify == b.pendingVerify && a.attempts == b.attempts &&
-         a.pendingSlot == b.pendingSlot && a.confirmedVersion == b.confirmedVersion &&
+         a.pendingSlot == b.pendingSlot && a.confirmedImage == b.confirmedImage &&
          a.rolledBack == b.rolledBack && a.failStreak == b.failStreak;
 }
 
@@ -51,7 +51,7 @@ BootDecision onBoot(const BootState& s, const BootContext& ctx) {
   // Neues Bild ohne onInstalled(): als unbestätigt übernehmen. Kein neues Bild ist eine
   // Vorversion, auf die zurückgeschaltet wurde (sie trägt die bestätigte Version).
   BootState in = s;
-  if (ctx.newImageBoot && !s.pendingVerify && ctx.runningVersion != s.confirmedVersion) {
+  if (ctx.newImageBoot && !s.pendingVerify && ctx.runningImage != s.confirmedImage) {
     in = onInstalled(s, ctx.runningSlot);
   }
 
@@ -81,7 +81,7 @@ BootDecision onBoot(const BootState& s, const BootContext& ctx) {
       // gestartet) bzw. per USB wurde etwas anderes geflasht. Als Rollback gilt es nur,
       // wenn wieder die zuletzt bestätigte Version läuft.
       clearPending(&n);
-      n.rolledBack = !in.confirmedVersion.empty() && ctx.runningVersion == in.confirmedVersion;
+      n.rolledBack = !in.confirmedImage.empty() && ctx.runningImage == in.confirmedImage;
     } else if (in.attempts >= kMaxBootAttempts) {
       if (ctx.previousAvailable) {
         d.action = BootAction::kRollBack;
@@ -90,7 +90,7 @@ BootDecision onBoot(const BootState& s, const BootContext& ctx) {
         n.failStreak = 0;  // die Vorversion beginnt ohne Absturzserie
         // Die Vorversion gilt als bestätigt; so wird ihr erster Start (ESP-IDF-Zustand NEW)
         // nicht für ein neues Update gehalten.
-        if (!ctx.previousVersion.empty()) n.confirmedVersion = ctx.previousVersion;
+        if (!ctx.previousImage.empty()) n.confirmedImage = ctx.previousImage;
       } else {
         // Keine Vorversion: weiterlaufen und melden. Bestätigt sich das Bild später doch
         // noch, ist alles gut; bis dahin greift der Schutz vor Absturzschleifen.
@@ -118,7 +118,7 @@ BootDecision onBoot(const BootState& s, const BootContext& ctx) {
   return d;
 }
 
-CycleDecision onCycleCompleted(const BootState& s, const std::string& runningVersion,
+CycleDecision onCycleCompleted(const BootState& s, const std::string& runningImage,
                                bool displayDrawn) {
   CycleDecision c;
   c.next = s;
@@ -129,7 +129,7 @@ CycleDecision onCycleCompleted(const BootState& s, const std::string& runningVer
       clearPending(&c.next);
       c.next.rolledBack = false;
     }
-    c.next.confirmedVersion = runningVersion;
+    c.next.confirmedImage = runningImage;
   }
   c.persist = c.next != s;
   return c;
