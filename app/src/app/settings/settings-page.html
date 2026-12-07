@@ -97,6 +97,21 @@
       </z-setting>
 
       <z-checkbox [formField]="formular.showTime">Stunden zusätzlich anzeigen</z-checkbox>
+
+      <z-field
+        label="Sprache der Anzeige"
+        for="language"
+        hint="Sprache der Texte auf dem Display. Das Portal im Hotspot bleibt deutsch."
+        [error]="fehler('language', formular.language())"
+      >
+        <z-select>
+          <select id="language" [formField]="formular.language">
+            @for (l of languages; track l.value) {
+              <option [value]="l.value" [attr.lang]="l.value">{{ l.label }}</option>
+            }
+          </select>
+        </z-select>
+      </z-field>
     </div>
   </z-panel>
 

@@ -30,6 +30,7 @@ import { DeviceError } from '../core/protocol/protocol';
 import {
   CUSTOM_TZ,
   FormKey,
+  LANGUAGES,
   SettingsForm,
   TZ_PRESETS,
   configFromApi,
@@ -54,6 +55,7 @@ const FORM_KEYS: readonly FormKey[] = [
   'tzCustom',
   'layout',
   'showTime',
+  'language',
   'updateMode',
   'intervalMinutes',
   'ssid',
@@ -87,6 +89,7 @@ export class SettingsPage {
 
   protected readonly tzPresets = TZ_PRESETS;
   protected readonly customTz = CUSTOM_TZ;
+  protected readonly languages = LANGUAGES;
   protected readonly layouts: ZSegmentOption[] = [
     { value: 'standard', label: 'Standard' },
     { value: 'minimal', label: 'Minimal' },

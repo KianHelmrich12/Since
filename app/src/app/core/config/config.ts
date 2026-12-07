@@ -6,7 +6,7 @@
 import { DateTime, isValidDateTime } from './civil';
 import { DEFAULT_TZ, TimeZone } from './tz';
 
-export const CONFIG_SCHEMA_VERSION = 2; // v2: autoUpdate
+export const CONFIG_SCHEMA_VERSION = 3; // v2: autoUpdate, v3: language
 
 // Grenzen (Zeichen = Unicode-Codepoints, Bytes = UTF-8)
 export const MAX_NAME_CHARS = 32;
@@ -20,6 +20,8 @@ export const MAX_INTERVAL_MINUTES = 1440;
 
 export type Layout = 'standard' | 'minimal';
 export type UpdateMode = 'auto' | 'interval';
+/** Sprache der Display-Texte; das Portal bleibt deutsch. */
+export type Language = 'de' | 'en';
 
 /** Internes Modell, wie `since::Config`. */
 export interface Config {
@@ -38,6 +40,7 @@ export interface Config {
   ntp: boolean;
   portalSecure: boolean;
   autoUpdate: boolean;
+  language: Language;
 }
 
 /** JSON-Form wie bei GET /api/config bzw. getConfig (ohne Passwort). */
@@ -49,6 +52,7 @@ export interface ApiConfig {
   tz: string;
   layout: Layout;
   showTime: boolean;
+  language: Language;
   update: { mode: UpdateMode; intervalMinutes: number };
   wifi: { ssid: string; password?: string; passwordSet?: boolean };
   ntp: boolean;
@@ -65,6 +69,7 @@ export interface ConfigPatch {
   tz?: string;
   layout?: Layout;
   showTime?: boolean;
+  language?: Language;
   update?: { mode?: UpdateMode; intervalMinutes?: number };
   wifi?: { ssid?: string; password?: string };
   ntp?: boolean;
@@ -104,6 +109,7 @@ export function defaultConfig(): Config {
     ntp: false,
     portalSecure: true,
     autoUpdate: true,
+    language: 'de',
   };
 }
 
@@ -264,7 +270,8 @@ export function applyJson(json: string | unknown, cfg: Config): ConfigResult {
     }
     version = root['schemaVersion'];
   }
-  // Migrationen wie in der Firmware: v1 → v2 schaltet autoUpdate ein, wenn es fehlt.
+  // Migrationen wie in der Firmware: v1 → v2 schaltet autoUpdate ein, v2 → v3 setzt die
+  // Sprache auf Deutsch, jeweils nur, wenn das Feld fehlt.
   if (version < 1 || version > CONFIG_SCHEMA_VERSION) {
     return {
       status: 'unsupported_version',
@@ -272,7 +279,8 @@ export function applyJson(json: string | unknown, cfg: Config): ConfigResult {
     };
   }
 
-  if (version === 1 && isNull(root['autoUpdate'])) root['autoUpdate'] = true;
+  if (version <= 1 && isNull(root['autoUpdate'])) root['autoUpdate'] = true;
+  if (version <= 2 && isNull(root['language'])) root['language'] = 'de';
 
   const next: Config = { ...cfg, event: cfg.event ? { ...cfg.event } : null };
   const r = new Reader();
@@ -302,6 +310,13 @@ export function applyJson(json: string | unknown, cfg: Config): ConfigResult {
   }
 
   r.bool(root['showTime'], 'showTime', (b) => (next.showTime = b));
+
+  const language = root['language'];
+  if (!isNull(language)) {
+    if (typeof language !== 'string') r.wrongType('language');
+    else if (language === 'de' || language === 'en') next.language = language;
+    else r.invalid('language');
+  }
 
   const update = root['update'];
   if (!isNull(update)) {
@@ -358,6 +373,7 @@ export function toJson(c: Config, includeSecrets: boolean): ApiConfig {
     tz: c.tz,
     layout: c.layout,
     showTime: c.showTime,
+    language: c.language,
     update: { mode: c.updateMode, intervalMinutes: c.intervalMinutes },
     wifi: includeSecrets
       ? { ssid: c.wifiSsid, password: c.wifiPassword }
