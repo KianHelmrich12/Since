@@ -183,15 +183,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/ci
       - name: Ergebnis aller Jobs prüfen
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "$RESULTS" | python3 -c '
-          import json, sys
-          needs = json.load(sys.stdin)
-          bad = {k: v["result"] for k, v in needs.items() if v["result"] not in ("success", "skipped")}
-          for k, v in needs.items():
-              print(f"{k}: {v[\"result\"]}")
-          sys.exit(f"Fehlgeschlagen: {bad}" if bad else 0)
-          '
+        run: python3 tools/ci/check_needs.py

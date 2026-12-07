@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import changed_areas  # noqa: E402
+import check_needs  # noqa: E402
 import firmware_summary  # noqa: E402
 import unpin_libs  # noqa: E402
 
@@ -77,6 +78,16 @@ class UnpinLibsTest(unittest.TestCase):
             out, changed = unpin_libs.unpin(f.read())
         self.assertGreaterEqual(len(changed), 8)
         self.assertNotIn("GxEPD2@", out)
+
+
+class CheckNeedsTest(unittest.TestCase):
+    def test_success_and_skipped_pass(self):
+        self.assertEqual(check_needs.failed_jobs({"a": {"result": "success"}, "b": {"result": "skipped"}}), {})
+
+    def test_failure_and_cancelled_fail(self):
+        bad = check_needs.failed_jobs({"a": {"result": "failure"}, "b": {"result": "cancelled"},
+                                       "c": {"result": "success"}})
+        self.assertEqual(bad, {"a": "failure", "b": "cancelled"})
 
 
 if __name__ == "__main__":
