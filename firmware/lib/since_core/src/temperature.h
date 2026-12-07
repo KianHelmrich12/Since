@@ -30,6 +30,13 @@ constexpr Epoch kDisplayTempRetryS = 3600;
 // true = nicht zeichnen. wasBlocked: Ergebnis des vorigen Zyklus (RTC-Slow-Memory).
 bool displayTemperatureBlocked(const Temperature& t, bool wasBlocked);
 
+// Teil-Refresh nur ab 10 °C: Die schnelle Teil-Wellenform des Panels kommt aus dem OTP mit fest
+// vorgegebener Temperatur (GxEPD2_750_GDEY075T7) und kompensiert keine Kälte; ein Voll-Refresh
+// nutzt dagegen die temperaturabhängige Wellenform. Konservative Annahme, am Gerät zu prüfen
+// (docs/abnahme.md, Teil-Refresh, Kältetest). Ohne Messwert bleibt der Teil-Refresh erlaubt.
+constexpr float kPartialRefreshMinC = 10.0f;
+bool partialRefreshAllowed(const Temperature& t);
+
 // --- Akku-Korrektur bei Kälte
 // Eine LiPo-Zelle liefert in der Kälte eine niedrigere Klemmenspannung: der Innenwiderstand
 // steigt (bei 0 °C etwa auf das Doppelte bis Dreifache), und gemessen wird mit laufendem

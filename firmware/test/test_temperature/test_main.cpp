@@ -209,6 +209,34 @@ static void test_status_temperature() {
   TEST_ASSERT_EQUAL_FLOAT(-5.5f, d["temperatureC"].as<float>());
 }
 
+// --- Teil-Refresh nur ab 10 °C (Wellenform ohne Kälte-Kompensation)
+static void test_partial_refresh_needs_warmth() {
+  TEST_ASSERT_TRUE(partialRefreshAllowed(Temperature{}));  // ohne Messwert erlaubt
+  TEST_ASSERT_TRUE(partialRefreshAllowed(temp(10.0f)));
+  TEST_ASSERT_FALSE(partialRefreshAllowed(temp(9.75f)));
+
+  // Zyklus 1: Voll-Refresh (Einschalten). Zyklus 2: eine Stunde später ändert sich nur die
+  // Stundenanzeige → bei 20 °C Teil-Refresh, bei 5 °C Voll-Refresh mit eigenem Grund.
+  CycleInputs ci = baseCycle();
+  ci.config.showTime = true;
+  ci.forceRedraw = true;
+  const CycleResult first = runCycle(ci);
+  TEST_ASSERT_TRUE(first.draw);
+  ci.forceRedraw = false;
+  ci.lastFingerprint = first.fingerprint;
+  ci.refresh = first.refreshState;
+  ci.nowUtc += 3600;
+  const CycleResult warm = runCycle(ci);
+  TEST_ASSERT_TRUE(warm.draw);
+  TEST_ASSERT_TRUE(warm.refresh.mode == RefreshMode::kPartial);
+  ci.temperature = temp(5.0f);
+  const CycleResult cold = runCycle(ci);
+  TEST_ASSERT_TRUE(cold.draw);
+  TEST_ASSERT_TRUE(cold.refresh.mode == RefreshMode::kFull);
+  TEST_ASSERT_TRUE(cold.refresh.reason == RefreshReason::kPartialDisallowed);
+  TEST_ASSERT_EQUAL_STRING("partial_disallowed", refreshReasonName(cold.refresh.reason));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_display_range_and_hysteresis);
@@ -220,5 +248,6 @@ int main(int, char**) {
   RUN_TEST(test_cycle_cold_critical_still_retries_hourly);
   RUN_TEST(test_update_temperature_gate);
   RUN_TEST(test_status_temperature);
+  RUN_TEST(test_partial_refresh_needs_warmth);
   return UNITY_END();
 }

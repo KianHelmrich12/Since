@@ -14,6 +14,10 @@ bool displayTemperatureBlocked(const Temperature& t, bool wasBlocked) {
   return t.celsius < kDisplayMinC || t.celsius > kDisplayMaxC;
 }
 
+bool partialRefreshAllowed(const Temperature& t) {
+  return !t.known || t.celsius >= kPartialRefreshMinC;
+}
+
 int batteryCompensatedMv(int millivolts, const Temperature& t) {
   if (!t.known || millivolts < kBatteryAbsentMv || t.celsius >= kBatteryTempCompBelowC) {
     return millivolts;

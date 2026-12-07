@@ -74,6 +74,7 @@ enum class RefreshReason : uint8_t {
   kMaxAge,          // 8
   kNightly,         // 9
   kNoChange,        // 10
+  kPartialDisallowed,  // allowPartial = false (z. B. Kälte, temperature.h)
 };
 
 const char* refreshReasonName(RefreshReason r);

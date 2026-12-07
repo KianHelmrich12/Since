@@ -55,6 +55,7 @@ CycleResult runCycle(const CycleInputs& in) {
     ri.localSecondOfDay = local.hour * 3600 + local.minute * 60 + local.second;
     ri.battery = r.level;
     ri.force = in.forceRedraw;
+    ri.allowPartial = partialRefreshAllowed(in.temperature);  // Kälte: nur Voll-Refresh
     ri.layout = in.layout;
     r.refresh = decideRefresh(ri);
     r.refreshState = afterRefresh(in.refresh, r.model, r.refresh.mode, in.nowUtc);

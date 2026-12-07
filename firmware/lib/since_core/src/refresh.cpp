@@ -110,6 +110,7 @@ const char* refreshReasonName(RefreshReason r) {
     case RefreshReason::kMaxAge: return "max_age";
     case RefreshReason::kNightly: return "nightly";
     case RefreshReason::kNoChange: return "no_change";
+    case RefreshReason::kPartialDisallowed: return "partial_disallowed";
   }
   return "?";
 }
@@ -170,7 +171,7 @@ RefreshDecision decideRefresh(const RefreshInputs& in) {
   if (s.partialsSinceFull > 0 && sinceNightly >= 0 && age > sinceNightly)
     return full(RefreshReason::kNightly, fields);
   if (fields == 0) return full(RefreshReason::kNoChange, fields);
-  if (!in.allowPartial) return full(RefreshReason::kForced, fields);
+  if (!in.allowPartial) return full(RefreshReason::kPartialDisallowed, fields);
 
   Rect dirty;
   if (in.layout == nullptr) {
