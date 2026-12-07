@@ -2,6 +2,9 @@
 # Mini-Mock der Geräte-API für die Entwicklung der Portal-UI ohne Hardware.
 #   python3 tools/portal_mock.py [port]   →  http://localhost:8080/
 # Validiert nur grob; maßgeblich ist since_core (pio test -e native).
+# Firmware-Update: simuliert Prüfen/Download/Neustart. MOCK_UPDATE=<fehlercode> (z. B.
+# bad_signature, no_wifi, low_battery) lässt Prüfen bzw. Installieren damit scheitern,
+# MOCK_UPDATE=none meldet „aktuell“.
 import json
 import os
 import sys
@@ -15,9 +18,58 @@ STATE = {
         "event": "2023-03-12T08:15", "tz": "CET-1CEST,M3.5.0,M10.5.0/3", "layout": "standard",
         "showTime": False, "update": {"mode": "auto", "intervalMinutes": 60},
         "wifi": {"ssid": "", "passwordSet": False}, "ntp": False, "portalSecure": True,
+        "autoUpdate": True,
     },
     "offset": 0,
+    "fw": "0.9.0",
+    "update": {"state": "idle", "progress": 0, "available": None, "notes": "", "error": "",
+               "lastCheck": 0},
+    "job": None,  # (art, Startzeit)
 }
+MOCK_UPDATE = os.environ.get("MOCK_UPDATE", "")
+NEW_FW = "1.2.3"
+INSTALL_ERRORS = ("low_battery", "hash_mismatch", "size_mismatch", "flash_error", "network")
+
+
+def update_status():
+    """Schreitet den simulierten Update-Job anhand der Zeit fort (wie der OTA-Task)."""
+    u, job = STATE["update"], STATE["job"]
+    if not job:
+        return u
+    kind, t0 = job
+    dt = time.time() - t0
+    if kind == "check" and dt >= 1.5:
+        STATE["job"] = None
+        u["lastCheck"] = int(time.time()) + STATE["offset"]
+        if MOCK_UPDATE and MOCK_UPDATE not in INSTALL_ERRORS and MOCK_UPDATE != "none":
+            u.update(state="failed", error=MOCK_UPDATE, available=None, notes="")
+        elif MOCK_UPDATE == "none" or STATE["fw"] == NEW_FW:
+            u.update(state="idle", error="", available=None, notes="")
+        else:
+            u.update(state="idle", error="", available=NEW_FW,
+                     notes="Fehlerbehebungen und schnellere Einrichtung")
+    elif kind == "install":
+        if dt < 1:
+            u.update(state="checking", progress=0)
+        elif STATE["fw"] == NEW_FW or MOCK_UPDATE == "none":
+            STATE["job"] = None
+            u.update(state="failed", error="up_to_date", available=None, notes="")
+        elif MOCK_UPDATE in INSTALL_ERRORS and dt >= 3:
+            STATE["job"] = None
+            u.update(state="failed", error=MOCK_UPDATE)
+        elif dt < 7:
+            u.update(state="downloading", progress=min(99, int((dt - 1) / 6 * 99)))
+        elif dt < 8:
+            u.update(state="verifying", progress=99)
+        elif dt < 9:
+            u.update(state="installing", progress=99)
+        elif dt < 12:
+            u.update(state="done", progress=100)
+        else:  # „Neustart“: neue Version läuft
+            STATE["job"] = None
+            STATE["fw"] = NEW_FW
+            u.update(state="idle", progress=0, available=None, notes="", error="")
+    return u
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "application/javascript"}
 
 
@@ -45,15 +97,35 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _status(self):
+        return {
+            "fw": STATE["fw"], "name": "since-AB12", "batteryMv": 3912, "batteryPercent": 66,
+            "charging": None, "rtcOk": True, "rtcLostPower": False,
+            "nowUtc": int(time.time()) + STATE["offset"], "lastSync": 0, "setupRemainingS": 540,
+            "update": dict(update_status()),
+            "diag": {"resetReason": "poweron", "bootCount": 1, "rolledBack": False,
+                     "pendingVerify": False},
+        }
+
+    def _update(self, kind):
+        update_status()
+        if STATE["job"] or STATE["update"]["state"] == "done":
+            return self._json(409, {"error": "busy"})
+        if kind == "install" and MOCK_UPDATE == "low_battery":
+            STATE["update"].update(state="failed", error="low_battery", progress=0)
+            return self._json(400, {"error": "low_battery"})
+        if MOCK_UPDATE == "no_wifi":
+            STATE["update"].update(state="failed", error="no_wifi", progress=0)
+            return self._json(503, {"error": "no_wifi"})
+        STATE["job"] = (kind, time.time())
+        STATE["update"].update(state="checking", progress=0, error="")
+        return self._json(200, self._status())
+
     def do_GET(self):
         if self.path == "/api/config":
             return self._json(200, STATE["config"])
         if self.path == "/api/status":
-            return self._json(200, {
-                "fw": "dev", "name": "since-AB12", "batteryMv": 3912, "batteryPercent": 66,
-                "charging": None, "rtcOk": True, "rtcLostPower": False,
-                "nowUtc": int(time.time()) + STATE["offset"], "lastSync": 0, "setupRemainingS": 540,
-            })
+            return self._json(200, self._status())
         path = "/index.html" if self.path in ("/", "") else self.path.split("?")[0]
         f = os.path.join(WEB, os.path.basename(path))
         if not os.path.isfile(f):
@@ -89,10 +161,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/time":
             STATE["offset"] = int(body.get("epoch", time.time())) - int(time.time())
             return self._json(200, {"epoch": body.get("epoch")})
-        if self.path.startswith(("/api/factory-reset", "/api/ota")):
+        if self.path == "/api/update/check":
+            return self._update("check")
+        if self.path.startswith(("/api/factory-reset", "/api/ota", "/api/update/start")):
             # Wie das Gerät: Code vom Display nötig (im Mock: 123456)
             if self.headers.get("X-Setup-Code") != "123456":
                 return self._json(403, {"error": "unauthorized"})
+            if self.path == "/api/update/start":
+                return self._update("install")
             return self._json(200, {})
         if self.path in ("/api/exit", "/api/redraw"):
             return self._json(200, {})

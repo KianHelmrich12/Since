@@ -8,8 +8,11 @@
 # Der Emulator nutzt dieselbe Logik und dasselbe Rendering wie die Firmware:
 #   since_core (runCycle, callApi, handleRpc) + src/render.cpp mit den echten U8g2-Fonts.
 # Simuliert werden: Uhr (Zeitraffer), DS3231 inkl. Stromverlust, Akku (Entladung/Laden),
-# NVS (Datei), Tasten, Setup-Modus mit Portal (/portal/) und BLE-RPC für die App (/api/rpc).
-# Nicht emuliert: Funk, E-Paper-Wellenformen, Stromverbrauch einzelner Bauteile, OTA.
+# NVS (Datei), Tasten, Setup-Modus mit Portal (/portal/) und BLE-RPC für die App (/api/rpc),
+# Abstürze und der Boot-Wächter (status.diag, Rollback nach fehlerhaftem Update, Pause bei
+# Absturzschleifen) mit zwei simulierten OTA-Partitionen.
+# Nicht emuliert: Funk, E-Paper-Wellenformen, Stromverbrauch einzelner Bauteile, echte Updates
+# (updateCheck/updateStart antworten "unsupported").
 import argparse
 import ctypes
 import glob
@@ -55,6 +58,8 @@ def build():
         sys.exit("C/C++-Compiler fehlt")
     core = os.path.join(ROOT, "lib", "since_core", "src")
     gfx = lib_src("Adafruit GFX Library")
+    if os.path.isdir(os.path.join(gfx, "src")):  # neuere Versionen: Quellen unter src/
+        gfx = os.path.join(gfx, "src")
     u8 = lib_src("U8g2_for_Adafruit_GFX", "src")
     qr = lib_src("QRCode", "src")
     aj = lib_src("ArduinoJson", "src")
@@ -91,10 +96,13 @@ class Device:
         L = self.lib
         L.emu_init.argtypes = [ctypes.c_char_p]
         L.emu_set_world.argtypes = [ctypes.c_longlong, ctypes.c_int, ctypes.c_int]
-        for fn in ("emu_wake", "emu_setup_tick", "emu_setup_info", "emu_rpc"):
+        for fn in ("emu_wake", "emu_setup_tick", "emu_setup_info", "emu_rpc", "emu_crash",
+                   "emu_install_image", "emu_diag"):
             getattr(L, fn).restype = ctypes.c_char_p
         L.emu_wake.argtypes = [ctypes.c_char_p]
         L.emu_rpc.argtypes = [ctypes.c_char_p]
+        L.emu_install_image.argtypes = [ctypes.c_int]
+        L.emu_crash.argtypes = [ctypes.c_int]
         L.emu_api.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
         L.emu_api.restype = ctypes.c_char_p
         L.emu_framebuffer.restype = ctypes.POINTER(ctypes.c_uint8)
@@ -161,6 +169,22 @@ class Device:
         with self.lock:
             self.sync_world()
             return self.apply(self.lib.emu_wake(reason.encode()))
+
+    def crash(self, times=1):
+        """Absturz (Panic) simulieren: Neustart, Boot-Wächter zählt. times > 1: Absturzschleife."""
+        with self.lock:
+            self.sync_world()
+            return self.apply(self.lib.emu_crash(int(times)))
+
+    def install(self, faulty):
+        """Update simulieren: neues Bild in die andere Partition, unbestätigt, Neustart."""
+        with self.lock:
+            self.sync_world()
+            return self.apply(self.lib.emu_install_image(1 if faulty else 0))
+
+    def diag(self):
+        with self.lock:
+            return json.loads(self.lib.emu_diag())
 
     # --- Zeit
     def advance(self, seconds):
@@ -229,6 +253,7 @@ class Device:
                 "usb": self.usb, "internet": self.internet,
                 "nextWakeUtc": self.next_wake, "rtcUtc": s.get("rtcUtc", 0),
                 "rtcLostPower": s.get("rtcLostPower", False), "setup": info, "log": self.log[-60:],
+                "diag": json.loads(self.lib.emu_diag()),
             }
 
 
@@ -319,6 +344,10 @@ def make_handler(dev):
                         dev.usb = q["usb"][0] == "1"
                     if "internet" in q:
                         dev.internet = q["internet"][0] == "1"
+                    if "crash" in q:
+                        dev.crash(max(1, min(10, int(q["crash"][0]))))
+                    if "install" in q and q["install"][0] in ("ok", "faulty"):
+                        dev.install(q["install"][0] == "faulty")
                     if q.get("coincell") == ["remove"]:
                         dev.lib.emu_rtc_lose_power()
                         dev.add_log("Knopfzelle entfernt: RTC hat die Zeit verloren")

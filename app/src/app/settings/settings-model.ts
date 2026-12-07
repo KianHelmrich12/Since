@@ -3,6 +3,7 @@
 
 import {
   ApiConfig,
+  CONFIG_SCHEMA_VERSION,
   Config,
   ConfigPatch,
   Layout,
@@ -44,6 +45,7 @@ export interface SettingsForm {
   password: string;
   ntp: boolean;
   portalSecure: boolean;
+  autoUpdate: boolean;
 }
 
 export type FormKey = keyof SettingsForm;
@@ -54,7 +56,7 @@ export function emptyForm(): SettingsForm {
 
 function toApi(c: Config): ApiConfig {
   return {
-    schemaVersion: 1,
+    schemaVersion: CONFIG_SCHEMA_VERSION,
     name: c.name,
     occasion: c.occasion,
     event: '',
@@ -65,6 +67,7 @@ function toApi(c: Config): ApiConfig {
     wifi: { ssid: c.wifiSsid, passwordSet: false },
     ntp: c.ntp,
     portalSecure: c.portalSecure,
+    autoUpdate: c.autoUpdate,
   };
 }
 
@@ -85,6 +88,7 @@ export function fromApi(api: ApiConfig): SettingsForm {
     password: '',
     ntp: api.ntp,
     portalSecure: api.portalSecure,
+    autoUpdate: api.autoUpdate ?? true,
   };
 }
 
@@ -101,7 +105,7 @@ export function toPatch(f: SettingsForm): ConfigPatch {
   const wifi: ConfigPatch['wifi'] = { ssid: f.ssid };
   if (f.password !== '') wifi.password = f.password;
   return {
-    schemaVersion: 1,
+    schemaVersion: CONFIG_SCHEMA_VERSION,
     name: f.name,
     occasion: f.occasion,
     event: f.eventDate ? `${f.eventDate}T${f.eventTime || '00:00'}` : '',
@@ -112,6 +116,7 @@ export function toPatch(f: SettingsForm): ConfigPatch {
     wifi,
     ntp: f.ntp,
     portalSecure: f.portalSecure,
+    autoUpdate: f.autoUpdate,
   };
 }
 
@@ -142,6 +147,8 @@ export function formKeyFor(field: string, f: SettingsForm): FormKey | null {
       return 'ntp';
     case 'portalSecure':
       return 'portalSecure';
+    case 'autoUpdate':
+      return 'autoUpdate';
     default:
       return null;
   }

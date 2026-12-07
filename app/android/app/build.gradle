@@ -1,5 +1,56 @@
 apply plugin: 'com.android.application'
 
+// ---- Version: eine Quelle, das Git-Tag vX.Y.Z (docs/release.md) -------------------------
+// Die CI setzt SINCE_VERSION; lokal gilt die Version aus app/package.json.
+// versionCode = MAJOR*10000 + MINOR*100 + PATCH (docs/update-protocol.md).
+def sinceVersionName = {
+    def fromEnv = System.getenv('SINCE_VERSION')?.trim()
+    if (fromEnv) {
+        return fromEnv.startsWith('v') ? fromEnv.substring(1) : fromEnv
+    }
+    def pkg = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json'))
+    return pkg.version as String
+}()
+def sinceVersionCode = {
+    def m = sinceVersionName =~ /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/
+    if (!m.matches()) {
+        throw new GradleException("Version '${sinceVersionName}' ist kein SemVer X.Y.Z[-pre]")
+    }
+    def (major, minor, patch) = [m.group(1), m.group(2), m.group(3)].collect { it as int }
+    if (minor > 99 || patch > 99) {
+        throw new GradleException("MINOR und PATCH müssen < 100 sein (versionCode): ${sinceVersionName}")
+    }
+    return Math.max(1, major * 10000 + minor * 100 + patch)
+}()
+
+// ---- Release-Signatur -------------------------------------------------------------------
+// Aus Umgebungsvariablen (CI) oder aus local.properties (lokal, nicht im Repo):
+//   ANDROID_KEYSTORE_FILE / since.keystore.file          Pfad zur .jks-Datei
+//   ANDROID_KEYSTORE_PASSWORD / since.keystore.password
+//   ANDROID_KEY_ALIAS / since.key.alias
+//   ANDROID_KEY_PASSWORD / since.key.password
+// Fehlt etwas, wird das Release-APK mit dem Debug-Schlüssel signiert (Warnung im Log).
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def signingValue = { String envName, String propName ->
+    def v = System.getenv(envName)?.trim()
+    return v ? v : localProps.getProperty(propName)?.trim()
+}
+def releaseKeystore = signingValue('ANDROID_KEYSTORE_FILE', 'since.keystore.file')
+def releaseSigning = [
+    storePassword: signingValue('ANDROID_KEYSTORE_PASSWORD', 'since.keystore.password'),
+    keyAlias     : signingValue('ANDROID_KEY_ALIAS', 'since.key.alias'),
+    keyPassword  : signingValue('ANDROID_KEY_PASSWORD', 'since.key.password'),
+]
+def hasReleaseSigning = releaseKeystore && file(releaseKeystore).exists() &&
+        releaseSigning.values().every { it }
+if (!hasReleaseSigning) {
+    logger.warn("since: kein Release-Keystore konfiguriert – das Release-APK wird mit dem Debug-Schlüssel signiert.")
+}
+
 android {
     namespace = "de.since.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +58,8 @@ android {
         applicationId "de.since.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode sinceVersionCode
+        versionName sinceVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +67,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword releaseSigning.storePassword
+                keyAlias releaseSigning.keyAlias
+                keyPassword releaseSigning.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

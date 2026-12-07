@@ -1,0 +1,106 @@
+version = 1
+SPDX-PackageName = "since"
+SPDX-PackageSupplier = "Kian Helmrich"
+SPDX-PackageDownloadLocation = "https://github.com/KianHelmrich12/Since"
+
+# Lizenzangaben nach REUSE 3.x, ohne die Quelldateien anzufassen.
+# Reihenfolge ist wichtig: Passen mehrere Einträge auf eine Datei, gilt der letzte.
+# Lizenztexte liegen in LICENSES/. Die LICENSE-Dateien im Wurzelverzeichnis, in
+# hardware/ und in enclosure/ bleiben als lesbare Kopien erhalten.
+
+# --- Standard: alles ohne eigene Lizenzdatei ist GPL-3.0-or-later -----------------
+# "aggregate": Dateien mit eigenem SPDX-License-Identifier im Kopf behalten ihn,
+# der Copyright-Vermerk kommt von hier.
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Kian Helmrich and the since contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# --- Hardware-Doku -------------------------------------------------------------------
+[[annotations]]
+path = "hardware/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Kian Helmrich and the since contributors"
+SPDX-License-Identifier = "CERN-OHL-S-2.0"
+
+# --- Gehäuse: OpenSCAD-Quellen, STL/3MF-Exporte und Renderings -----------------------
+[[annotations]]
+path = [
+  "enclosure/**",
+  "docs/previews/enclosure-*.png",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Kian Helmrich and the since contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# --- Android-Gerüst aus der Capacitor-Vorlage (MIT), im Projekt angepasst -----------
+[[annotations]]
+path = [
+  "app/android/**",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = [
+  "2017-present Drifty Co. (Ionic, Capacitor android-template)",
+  "2026 Kian Helmrich and the since contributors",
+]
+SPDX-License-Identifier = "MIT AND GPL-3.0-or-later"
+
+# Unveränderte Vorlagen-Dateien und Standard-Icons/Splash der Capacitor-Vorlage.
+[[annotations]]
+path = [
+  "app/android/app/src/androidTest/**",
+  "app/android/app/src/test/**",
+  "app/android/app/src/main/res/drawable*/**",
+  "app/android/app/src/main/res/mipmap*/**",
+  "app/android/app/proguard-rules.pro",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2017-present Drifty Co. (Ionic, Capacitor android-template)"
+SPDX-License-Identifier = "MIT"
+
+# Gradle Wrapper (unverändert aus Gradle).
+[[annotations]]
+path = [
+  "app/android/gradlew",
+  "app/android/gradlew.bat",
+  "app/android/gradle/wrapper/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2015-2021 the original authors (Gradle)"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Standard-Favicon aus dem Angular-CLI-Projektgerüst.
+[[annotations]]
+path = "app/public/favicon.ico"
+precedence = "override"
+SPDX-FileCopyrightText = "Google LLC (Angular CLI)"
+SPDX-License-Identifier = "MIT"
+
+# --- Triviale Konfigurationsdateien ---------------------------------------------------
+[[annotations]]
+path = [
+  "**/.gitignore",
+  "**/.editorconfig",
+  "**/.prettierrc",
+  "**/.gitkeep",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Kian Helmrich and the since contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
+# --- Verhaltenskodex: Contributor Covenant 2.1 (CC-BY-4.0) ----------------------------
+[[annotations]]
+path = "CODE_OF_CONDUCT.md"
+precedence = "override"
+SPDX-FileCopyrightText = "2014-2021 Coraline Ada Ehmke and the Contributor Covenant contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# --- Fremdcode ------------------------------------------------------------------------
+# Monocypher (Ed25519-Prüfung für signierte Updates). Upstream stellt die Wahl zwischen
+# CC0-1.0 und BSD-2-Clause frei; since nutzt Monocypher unter CC0-1.0.
+[[annotations]]
+path = "firmware/lib/since_core/src/third_party/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2017-2023 Loup Vaillant and the Monocypher contributors"
+SPDX-License-Identifier = "CC0-1.0"

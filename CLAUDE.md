@@ -78,6 +78,15 @@ python3 tools/emulator_check.py  # automatischer Emulator-Test (Fonts + Durchlau
 ```
 Der native Test-Env braucht einen Host-C++-Compiler (gcc oder clang) im PATH.
 
+Release-Werkzeuge (Repo-Root, siehe docs/release.md):
+```sh
+python3 -m unittest discover -s tools/release -p 'test_*.py'
+python3 tools/release/make_manifest.py --help    # signiertes Update-Manifest
+python3 tools/release/verify_manifest.py --help  # Manifest/Binaries prüfen
+SINCE_VERSION=1.2.3 pio run -e ee04              # Version sonst aus git describe
+reuse lint && python3 tools/ci/check_links.py
+```
+
 App (ab Phase 6b, braucht Node LTS, JDK 21, Android SDK):
 ```sh
 cd app
@@ -104,5 +113,9 @@ npx cap sync android && (cd android && ./gradlew assembleDebug)
 - Eigener Code kompiliert ohne Warnungen (`-Werror` für src/ und native). `since_core` darf weder Arduino.h
   noch ESP-IDF-Header einbinden.
 - Hardware-Schritte als **MANUELL PRÜFEN** kennzeichnen, nie Erfolg annehmen.
-- Keine Secrets im Repo (WLAN-Daten nur im NVS des Geräts).
+- Keine Secrets im Repo (WLAN-Daten nur im NVS des Geräts, Update-Signierschlüssel nur als
+  GitHub-Secret `UPDATE_SIGNING_KEY`; `shared/fixtures/update/` nutzt einen öffentlichen TEST-Schlüssel).
+- Updates folgen `docs/update-protocol.md` (verbindlich für Firmware, Pipeline, App). Einzige
+  Versionsquelle ist das Git-Tag `vX.Y.Z`.
+- Firmware-Bibliotheken bleiben exakt gepinnt; Upgrades nur per PR mit vollem Testlauf.
 - Bei Designentscheidungen mit mehreren sinnvollen Optionen nachfragen statt raten.

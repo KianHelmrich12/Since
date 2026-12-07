@@ -87,6 +87,17 @@ Akzeptanz: Tests + APK-Build grün. **MANUELL PRÜFEN**: Auf einem Android-Handy
 
 Akzeptanz: **MANUELL PRÜFEN (offen)** – Passform mit `bay_test` und echter Platine, unverifizierte Maße in enclosure/README.md nachmessen.
 
+## Phase 10 – Produktionsreife (Update-Pfad von GitHub)
+- [x] Update-Vertrag `docs/update-protocol.md`: Manifest, Ed25519-Signatur, URLs, API, Fehlercodes
+- [x] OTA im Gerät: Signatur, HTTPS mit CA-Bundle, SHA-256 und Größe, Akku-Grenze, LittleFS nur bei Änderung
+- [x] Boot-Schutz mit Software-Rollback und Diagnose
+- [x] Release-Pipeline: Version aus dem Tag, signiertes Manifest, Release, Pages, APK, Probelauf bei PRs
+- [x] App: Firmware-Update, Diagnose, `autoUpdate`, Hinweis auf eine neue App-Version
+- [x] Repo: REUSE, SECURITY, CONTRIBUTING, Vorlagen, Dependabot, Fertigungs-Doku
+- [x] Bibliotheken exakt gepinnt
+- [ ] **MANUELL (Repo-Owner):** Signierschlüssel erzeugen und Secrets setzen, GitHub Pages aktivieren, optional Android-Keystore (`docs/release.md`)
+- [ ] **MANUELL PRÜFEN:** echtes OTA-Update und Rollback am Gerät (`docs/abnahme.md`, „Update & Rollback“)
+
 ## Phase 9 – Doku & Release
 - [x] README mit Vorschaubildern, BOM mit Bezugsquellen, Bauanleitung (docs/assembly.md), Messanleitung (docs/power.md)
 - [ ] Echte Fotos und Strommesswerte nachtragen (**MANUELL PRÜFEN**, siehe docs/abnahme.md)

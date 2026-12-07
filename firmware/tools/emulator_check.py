@@ -3,6 +3,8 @@
 #  1. Alle Gerätefonts enthalten die nötigen Zeichen (Umlaute, ß, ·, », «, ASCII).
 #  2. Durchlauf: Einschalten → Taste 1 → Config + Uhrzeit per API → Fertig → Display zeigt
 #     den Namen; Zeitraffer bis zum Geburtstag; Taste 3; Knopfzelle raus.
+#  3. Boot-Wächter: status.diag, Absturz, Absturzschleife mit Pause, Update mit Bestätigung,
+#     fehlerhaftes Update mit Rollback (gleiche Logik wie src/boot_guard.cpp).
 import json
 import os
 import sys
@@ -29,6 +31,51 @@ def white_ratio(dev):
     return ones / (len(buf) * 8)
 
 
+def boot_guard_checks(dev):
+    frames = dev.frame
+    count = dev.diag()["bootCount"]
+    r = dev.crash()
+    d = dev.diag()
+    check(d["resetReason"] == "panic" and d["bootCount"] == count + 1 and r["drawn"]
+          and dev.frame == frames + 1, "Absturz: Neustart mit Neuzeichnen, diag %s" % d)
+    check(d["failStreak"] == 0 and not d["pendingVerify"], "abgeschlossener Zyklus beendet die Absturzserie")
+
+    world = dev.world
+    r = dev.crash(5)
+    d = dev.diag()
+    check(not r["drawn"] and d["failStreak"] == 3 and "Absturzschleife" in r["log"],
+          "Absturzschleife: Pause nach dem 3. Absturz in Folge")
+    check(abs(dev.next_wake - (world + 3600)) < 2, "Pause dauert 1 h")
+    dev.advance(3600 + 5)
+    d = dev.diag()
+    check(d["resetReason"] == "deepsleep" and d["failStreak"] == 0,
+          "nach der Pause neuer Versuch, Serie beendet: %s" % d)
+
+    r = dev.install(False)
+    d = dev.diag()
+    check(r["drawn"] and d["slot"] == "app1" and not d["pendingVerify"] and not d["rolledBack"]
+          and "bestätigt" in r["log"], "Update bestätigt sich nach dem ersten Zyklus: %s" % d)
+    good = d["image"]
+
+    count = d["bootCount"]
+    r = dev.install(True)
+    d = dev.diag()
+    check(d["rolledBack"] and not d["pendingVerify"] and d["slot"] == "app1" and d["image"] == good,
+          "fehlerhaftes Update: Rollback auf die Vorversion: %s" % d)
+    check(r["log"].count("Absturz (fehlerhafte Firmware)") == 3 and "Rollback" in r["log"],
+          "Rollback nach 3 unbestätigten Starts")
+    check(d["bootCount"] == count + 5, "Startzähler zählt alle Starts (%d)" % (d["bootCount"] - count))
+    check(r["drawn"], "Vorversion zeichnet nach dem Rollback")
+    dev.advance(86400)
+    d = dev.diag()
+    check(d["rolledBack"] and d["resetReason"] == "deepsleep", "rolledBack bleibt bis zum nächsten Update")
+    r = dev.install(False)
+    check(not dev.diag()["rolledBack"], "nächstes Update löscht rolledBack")
+    r = dev.wake("power_on")
+    d = dev.diag()
+    check(d["bootCount"] == 1 and d["resetReason"] == "poweron", "Stromverlust setzt den Startzähler zurück")
+
+
 def main():
     so = emulator.build()
     state = os.path.join(tempfile.mkdtemp(), "nvs.json")
@@ -40,6 +87,9 @@ def main():
     check(missing == "", "Fonts enthalten alle Pflichtzeichen" + ("" if not missing else ":\n" + missing))
 
     check(dev.awake_state["screen"]["kind"] == "welcome", "Einschalten zeigt den Willkommens-Screen")
+    d = dev.diag()
+    check(d["resetReason"] == "poweron" and d["bootCount"] == 1 and not d["pendingVerify"]
+          and not d["rolledBack"], "diag nach dem Einschalten: %s" % d)
     r = dev.wake("key0")
     check(r["setup"] and r["screen"]["kind"] == "setup", "Taste 1 startet den Setup-Modus")
     info = json.loads(dev.lib.emu_setup_info())
@@ -54,6 +104,11 @@ def main():
     rpc = json.loads(dev.rpc(json.dumps({"id": 1, "op": "getInfo"})))
     check(rpc["ok"] and rpc["data"]["proto"] == 1, "BLE-RPC antwortet")
     check(dev.api("factoryReset", "{}", "000000")["http"] == 403, "Werksreset ohne Code verweigert")
+    st = json.loads(dev.api("getStatus")["body"])
+    check(st["diag"]["resetReason"] == "deepsleep" and st["diag"]["bootCount"] == 2,
+          "status.diag über die API: %s" % st["diag"])
+    resp = dev.api("updateCheck", "{}")
+    check(resp["http"] != 200 and "unsupported" in resp["body"], "updateCheck im Emulator: unsupported")
     dev.api("exitSetup")
     dev.advance(5)
     s = dev.awake_state
@@ -80,6 +135,8 @@ def main():
     dev.lib.emu_rtc_lose_power()
     r = dev.wake("power_on")
     check(r["screen"]["kind"] == "settime", "Knopfzelle raus → „Uhrzeit einstellen“")
+
+    boot_guard_checks(dev)
 
     print("\n%d Fehler" % len(failures))
     sys.exit(1 if failures else 0)

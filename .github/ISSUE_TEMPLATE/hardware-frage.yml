@@ -1,0 +1,51 @@
+name: Hardware-Frage
+description: Fragen zu Bauteilen, Verdrahtung, Akku, Gehäuse oder Druck.
+title: "Hardware: "
+labels: ["hardware", "question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bitte zuerst [hardware/](https://github.com/KianHelmrich12/Since/tree/main/hardware),
+        [docs/assembly.md](https://github.com/KianHelmrich12/Since/blob/main/docs/assembly.md)
+        und [enclosure/](https://github.com/KianHelmrich12/Since/tree/main/enclosure) ansehen. Pinbelegungen bitte nur mit Quelle
+        (Seeed-Wiki/Schaltplan) diskutieren.
+
+  - type: dropdown
+    id: thema
+    attributes:
+      label: Thema
+      options:
+        - Bauteile / Stückliste
+        - Verdrahtung / RTC
+        - Display / Panel
+        - Akku / Laden
+        - Gehäuse / 3D-Druck
+        - Sonstiges
+    validations:
+      required: true
+
+  - type: textarea
+    id: frage
+    attributes:
+      label: Frage
+    validations:
+      required: true
+
+  - type: textarea
+    id: aufbau
+    attributes:
+      label: Dein Aufbau
+      description: Verwendete Teile (mit Bezugsquelle/Aufdruck), Abweichungen von hardware/BOM.md, Drucker und Material.
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware-Version (falls geflasht)
+      placeholder: "1.0.0"
+
+  - type: textarea
+    id: fotos
+    attributes:
+      label: Fotos
+      description: Verdrahtung, Lötstellen, Panel-Aufdruck, Druckteile.

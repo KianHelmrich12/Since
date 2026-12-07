@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// BLE-Protokoll Version 1. Verbindlich ist docs/ble-protocol.md.
+// BLE-Protokoll Version 1. Verbindlich sind docs/ble-protocol.md und docs/update-protocol.md.
 
 import { ApiConfig, ConfigPatch, ValidationIssue } from '../config/config';
 
@@ -25,6 +25,77 @@ export interface DeviceInfo {
   name: string;
 }
 
+/** Zustände eines Firmware-Updates, docs/update-protocol.md */
+export type UpdateState =
+  'idle' | 'checking' | 'downloading' | 'verifying' | 'installing' | 'done' | 'failed';
+
+/** In diesen Zuständen läuft etwas auf dem Gerät; die App fragt den Fortschritt ab. */
+export const UPDATE_BUSY_STATES: readonly UpdateState[] = [
+  'checking',
+  'downloading',
+  'verifying',
+  'installing',
+];
+
+export function isUpdateBusy(state: UpdateState | undefined | null): boolean {
+  return state != null && UPDATE_BUSY_STATES.includes(state);
+}
+
+/** Fehlercodes von updateCheck/updateStart und in `status.update.error`. */
+export type UpdateErrorCode =
+  | 'no_wifi'
+  | 'network'
+  | 'bad_manifest'
+  | 'bad_signature'
+  | 'wrong_product'
+  | 'too_old'
+  | 'up_to_date'
+  | 'hash_mismatch'
+  | 'size_mismatch'
+  | 'flash_error'
+  | 'low_battery'
+  | 'busy'
+  | 'unsupported';
+
+export const UPDATE_ERROR_CODES: readonly UpdateErrorCode[] = [
+  'no_wifi',
+  'network',
+  'bad_manifest',
+  'bad_signature',
+  'wrong_product',
+  'too_old',
+  'up_to_date',
+  'hash_mismatch',
+  'size_mismatch',
+  'flash_error',
+  'low_battery',
+  'busy',
+  'unsupported',
+];
+
+/** `status.update` */
+export interface UpdateStatus {
+  state: UpdateState;
+  /** 0–100 */
+  progress: number;
+  /** neuere Version laut Manifest, null = aktuell bzw. noch nicht geprüft */
+  available: string | null;
+  notes: string;
+  /** Fehlercode (UpdateErrorCode) bei state = failed, sonst leer */
+  error: string;
+  /** Unix-Sekunden UTC der letzten Prüfung, 0 = nie */
+  lastCheck: number;
+}
+
+/** `status.diag` */
+export interface DiagStatus {
+  /** poweron | deepsleep | brownout | panic | watchdog | software | other */
+  resetReason: string;
+  bootCount: number;
+  rolledBack: boolean;
+  pendingVerify: boolean;
+}
+
 export interface DeviceStatus {
   fw: string;
   name: string;
@@ -39,6 +110,10 @@ export interface DeviceStatus {
   /** 0 = noch nie synchronisiert */
   lastSync: number;
   setupRemainingS: number;
+  /** fehlt bei Firmware vor dem Update-Protokoll */
+  update?: UpdateStatus;
+  /** fehlt bei Firmware vor dem Update-Protokoll */
+  diag?: DiagStatus;
 }
 
 /** Parameter und Antwortdaten je `op`. */
@@ -50,6 +125,10 @@ export interface OpMap {
   getStatus: { params: undefined; result: DeviceStatus };
   redraw: { params: undefined; result: Record<string, never> };
   exitSetup: { params: undefined; result: Record<string, never> };
+  /** Kehrt sofort zurück; das Ergebnis steht danach in `status.update`. */
+  updateCheck: { params: undefined; result: DeviceStatus };
+  /** Kehrt sofort zurück; den Fortschritt liefert getStatus. */
+  updateStart: { params: undefined; result: DeviceStatus };
 }
 
 export type Op = keyof OpMap;
@@ -80,6 +159,7 @@ export type DeviceErrorCode =
   | 'invalid'
   | 'too_large'
   | 'rtc_error'
+  | UpdateErrorCode
   | 'timeout'
   | 'disconnected'
   | 'not_connected'

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Sicherheitslücke melden (privat)
+    url: https://github.com/KianHelmrich12/Since/security/advisories/new
+    about: Sicherheitsprobleme bitte nie als öffentliches Issue melden. Ablauf und Umfang stehen in SECURITY.md.
+  - name: Sicherheitsrichtlinie (SECURITY.md)
+    url: https://github.com/KianHelmrich12/Since/blob/main/SECURITY.md
+    about: Unterstützte Versionen, privater Meldeweg, Umgang mit dem Update-Signaturschlüssel.

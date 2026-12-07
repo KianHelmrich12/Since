@@ -57,6 +57,9 @@ int ApiResponse::httpStatus() const {
   if (error == "unknown_op") return 404;
   if (error == "too_large") return 413;
   if (error == "rtc_error" || error == "storage_error") return 500;
+  if (error == "unsupported") return 501;
+  if (error == "busy") return 409;
+  if (error == "no_wifi" || error == "network") return 503;
   return 400;
 }
 
@@ -73,6 +76,19 @@ std::string statusJson(const DeviceStatus& s) {
   doc["nowUtc"] = s.nowUtc;
   doc["lastSync"] = s.lastSync;
   doc["setupRemainingS"] = s.setupRemainingS;
+  JsonObject u = doc["update"].to<JsonObject>();
+  u["state"] = s.update.state;
+  u["progress"] = s.update.progress;
+  if (s.update.available.empty()) u["available"] = nullptr;
+  else u["available"] = s.update.available;
+  u["notes"] = s.update.notes;
+  u["error"] = s.update.error;
+  u["lastCheck"] = s.update.lastCheck;
+  JsonObject d = doc["diag"].to<JsonObject>();
+  d["resetReason"] = s.diag.resetReason;
+  d["bootCount"] = s.diag.bootCount;
+  d["rolledBack"] = s.diag.rolledBack;
+  d["pendingVerify"] = s.diag.pendingVerify;
   std::string out;
   serializeJson(doc, out);
   return out;
@@ -119,6 +135,11 @@ ApiResponse callApi(DeviceHooks& dev, const std::string& op, const std::string& 
   if (op == "redraw") {
     dev.requestRedraw();
     return okBody("{}");
+  }
+  if (op == "updateCheck" || op == "updateStart") {
+    const std::string err = op == "updateCheck" ? dev.checkUpdate() : dev.startUpdate();
+    if (!err.empty()) return error(err.c_str());
+    return okBody(statusJson(dev.status()));  // Fortschritt per getStatus abfragen
   }
   if (op == "exitSetup") {
     dev.requestExitSetup();

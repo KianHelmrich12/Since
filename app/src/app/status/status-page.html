@@ -32,6 +32,122 @@
   }
 </z-panel>
 
+<z-panel title="Firmware" [headingLevel]="2" [busy]="loading() && device.status() === null">
+  @if (device.status()) {
+    <div class="z-stack">
+      @if (firmware.update(); as u) {
+        @if (!updatesUnsupported()) {
+          <div class="z-cluster">
+            @switch (u.state) {
+              @case ('done') {
+                <z-badge status="success" dot>{{ stateText[u.state] }}</z-badge>
+              }
+              @case ('failed') {
+                <z-badge status="danger" dot>{{ stateText[u.state] }}</z-badge>
+              }
+              @case ('idle') {
+                @if (u.available) {
+                  <z-badge status="info" dot>Update verfügbar</z-badge>
+                } @else if (u.lastCheck !== 0) {
+                  <z-badge status="success" dot>Aktuell</z-badge>
+                }
+              }
+              @default {
+                <z-badge status="info" dot>{{ stateText[u.state] }}</z-badge>
+              }
+            }
+          </div>
+        }
+      }
+
+      <z-spec-list [items]="firmwareItems()" />
+
+      @if (firmware.update(); as u) {
+        @if (u.available && u.notes && u.state !== 'done') {
+          <p class="app-note">
+            <span class="z-muted">Neu in {{ u.available }}:</span> {{ u.notes }}
+          </p>
+        }
+
+        @if (progress() !== null) {
+          <div class="app-progress" aria-live="polite">
+            <span class="app-note">
+              {{ stateText[u.state] }}
+              @if (u.state === 'downloading') {
+                <span class="z-mono">{{ progress() }}&nbsp;%</span>
+              }
+            </span>
+            <div
+              class="z-meter"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              [attr.aria-valuenow]="progress()"
+              aria-label="Fortschritt des Updates"
+            >
+              <span class="z-meter__fill" [style.width.%]="progress()"></span>
+            </div>
+          </div>
+        }
+
+        @if (u.state === 'done') {
+          <z-alert status="success" icon="restart_alt" title="Das Update ist installiert.">
+            Das Gerät startet jetzt neu, die Verbindung bricht gleich ab. Starte danach den
+            Setup-Modus mit KEY0, um dich wieder zu verbinden.
+          </z-alert>
+        }
+      }
+
+      @if (updatesUnsupported()) {
+        <z-alert icon="info" title="Dieses Gerät unterstützt keine Updates.">
+          Aktualisiere die Firmware per USB-Kabel mit dem Web-Flasher.
+        </z-alert>
+      } @else if (firmware.error()) {
+        <z-alert status="danger" icon="error" title="Das Update hat nicht geklappt.">
+          {{ firmware.error() }}
+        </z-alert>
+      }
+
+      @if (!updatesUnsupported()) {
+        <div class="z-cluster">
+          <button
+            zBtn="secondary"
+            type="button"
+            [loading]="firmware.pending() === 'check' || firmware.update()?.state === 'checking'"
+            [disabled]="firmware.busy()"
+            (click)="nachUpdatesSuchen()"
+          >
+            Nach Updates suchen
+          </button>
+          @if (firmware.update()?.available && firmware.update()?.state !== 'done') {
+            <button
+              zBtn="primary"
+              type="button"
+              [loading]="firmware.pending() === 'install'"
+              [disabled]="firmware.busy()"
+              (click)="updateInstallieren()"
+            >
+              Update installieren
+            </button>
+          }
+        </div>
+      }
+
+      @if (firmware.diag(); as d) {
+        @if (d.rolledBack) {
+          <z-alert status="warning" icon="history" title="Das letzte Update wurde zurückgenommen.">
+            Die neue Firmware hat ihren ersten Zyklus nicht geschafft. Das Gerät läuft wieder mit
+            der vorherigen Version.
+          </z-alert>
+        }
+        <z-disclosure title="Diagnose" [summary]="diagSummary()">
+          <z-spec-list [items]="diagItems()" />
+        </z-disclosure>
+      }
+    </div>
+  }
+</z-panel>
+
 <z-panel title="Setup-Modus" [headingLevel]="2">
   <div class="z-stack">
     <p class="z-muted app-note">

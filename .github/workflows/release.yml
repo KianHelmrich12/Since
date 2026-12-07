@@ -1,56 +1,428 @@
+# Release-Pipeline, Doku: docs/release.md, Vertrag: docs/update-protocol.md
+#
+# Tag vX.Y.Z (push)        → echter Release: testen, bauen, signieren, GitHub Release, GitHub Pages
+# pull_request / manuell   → Probelauf: dasselbe mit dem TEST-Schlüssel, veröffentlicht nichts
+#                            (Ergebnis als Workflow-Artefakt "release-dry-run")
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "tools/release/**"
+      - "firmware/**"
+      - "app/**"
+      - "docs/flasher/**"
+      - "shared/fixtures/**"
+      - "CHANGELOG.md"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version für den Probelauf (leer = Version aus app/package.json + -dryrun.<Lauf>)"
+        required: false
+        default: ""
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
+
+# Zwei Releases laufen nie gleichzeitig; Probeläufe pro Branch brechen ältere Läufe ab.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'release-publish' || format('release-dry-run-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+  # Öffentlicher Test-Schlüssel aus shared/fixtures/update/test_key.json (nur Probeläufe)
+  TEST_PUBKEY_HEX: 724fdf402932ba1fa755fff221f7cdc54eaa099416287edd49cbd11df0feeaf8
 
 jobs:
-  build:
+  prepare:
+    name: Version und Schlüssel prüfen
     runs-on: ubuntu-latest
+    outputs:
+      dry_run: ${{ steps.mode.outputs.dry_run }}
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
-      - run: pip install platformio
-      - name: Tests und Build
-        working-directory: firmware
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r tools/release/requirements.txt
+
+      - id: mode
         run: |
-          pio test -e native
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+            echo "Modus: RELEASE ($GITHUB_REF_NAME)"
+          else
+            echo "dry_run=true" >> "$GITHUB_OUTPUT"
+            echo "Modus: Probelauf (Test-Schlüssel, keine Veröffentlichung)"
+          fi
+
+      - id: version
+        name: Version bestimmen
+        env:
+          DRY_RUN: ${{ steps.mode.outputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$DRY_RUN" = "false" ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT_VERSION" ]; then
+            tag="$INPUT_VERSION"
+          else
+            base=$(python3 -c 'import json; print(json.load(open("app/package.json"))["version"])')
+            tag="${base}-dryrun.${GITHUB_RUN_NUMBER}"
+          fi
+          python3 tools/release/version_info.py "$tag" --github-output
+
+      - name: Release-Werkzeuge testen
+        run: python3 -m unittest discover -s tools/release -v
+
+      - name: CHANGELOG-Abschnitt prüfen
+        if: steps.mode.outputs.dry_run == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 tools/release/changelog_notes.py "$VERSION" > /dev/null
+
+      - name: Signierschlüssel prüfen
+        if: steps.mode.outputs.dry_run == 'false'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          SINCE_UPDATE_PUBKEY_HEX: ${{ vars.SINCE_UPDATE_PUBKEY_HEX || secrets.SINCE_UPDATE_PUBKEY_HEX }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::Secret UPDATE_SIGNING_KEY fehlt. Einrichtung: docs/release.md, Abschnitt 'Einmalige Einrichtung'."
+            exit 1
+          fi
+          if [ -z "$SINCE_UPDATE_PUBKEY_HEX" ]; then
+            echo "::error::Variable SINCE_UPDATE_PUBKEY_HEX fehlt (öffentlicher Schlüssel, 64 Hex-Zeichen). Siehe docs/release.md."
+            exit 1
+          fi
+          derived=$(python3 tools/release/keygen.py --public)
+          expected=$(echo "$SINCE_UPDATE_PUBKEY_HEX" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+          if [ "$derived" != "$expected" ]; then
+            echo "::error::UPDATE_SIGNING_KEY passt nicht zu SINCE_UPDATE_PUBKEY_HEX (abgeleitet: $derived)."
+            exit 1
+          fi
+          if [ "$derived" = "$TEST_PUBKEY_HEX" ]; then
+            echo "::error::Der öffentliche TEST-Schlüssel darf nicht für Releases verwendet werden."
+            exit 1
+          fi
+          echo "Signierschlüssel passt zu $derived"
+
+  firmware:
+    name: Firmware testen und bauen
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      SINCE_VERSION: ${{ needs.prepare.outputs.version }}
+      SINCE_UPDATE_PUBKEY_HEX: ${{ needs.prepare.outputs.dry_run == 'true' && '724fdf402932ba1fa755fff221f7cdc54eaa099416287edd49cbd11df0feeaf8' || vars.SINCE_UPDATE_PUBKEY_HEX || secrets.SINCE_UPDATE_PUBKEY_HEX }}
+    defaults:
+      run:
+        working-directory: firmware
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.platformio
+            firmware/.pio/libdeps
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio pillow
+
+      - name: Host-Tests (since_core)
+        run: pio test -e native
+
+      - name: Firmware und LittleFS bauen
+        run: |
+          if [ -z "$SINCE_UPDATE_PUBKEY_HEX" ]; then
+            echo "::error::Kein öffentlicher Update-Schlüssel für den Firmware-Build."
+            exit 1
+          fi
+          pub=$(echo "$SINCE_UPDATE_PUBKEY_HEX" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+          export PLATFORMIO_BUILD_FLAGS="-DSINCE_UPDATE_PUBKEY_HEX=\\\"${pub}\\\""
           pio run -e ee04
           pio run -e ee04 -t buildfs
-      - name: Artefakte sammeln
+
+      - name: Version und Schlüssel im Binary prüfen
+        env:
+          DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+        run: |
+          bin=.pio/build/ee04/firmware.bin
+          if ! grep -qaF "$SINCE_VERSION" "$bin"; then
+            echo "::error::Version $SINCE_VERSION steht nicht in firmware.bin."
+            exit 1
+          fi
+          if [ "$DRY_RUN" = "false" ] && grep -qaiF "$TEST_PUBKEY_HEX" "$bin"; then
+            echo "::error::firmware.bin enthält den TEST-Schlüssel."
+            exit 1
+          fi
+          if ! grep -qaiF "$SINCE_UPDATE_PUBKEY_HEX" "$bin"; then
+            echo "::warning::Der öffentliche Update-Schlüssel ist in firmware.bin nicht als Text zu finden (bei Binärablage normal)."
+          fi
+
+      - name: Geräte-Emulator (Fonts + Durchlauf)
+        run: python3 tools/emulator_check.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          if-no-files-found: error
+          path: |
+            firmware/.pio/build/ee04/firmware.bin
+            firmware/.pio/build/ee04/firmware.factory.bin
+            firmware/.pio/build/ee04/littlefs.bin
+            firmware/.pio/build/ee04/partitions.bin
+
+  app:
+    name: App testen und bauen
+    needs: prepare
+    runs-on: ubuntu-latest
+    outputs:
+      signed_with: ${{ steps.apk.outputs.signed_with }}
+    env:
+      SINCE_VERSION: ${{ needs.prepare.outputs.version }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - name: Version in package.json setzen
+        run: npm version "$SINCE_VERSION" --no-git-tag-version --allow-same-version
+      - name: Unit- und Kontrakttests
+        run: npx ng test --watch=false
+      - name: Web-Build
+        run: npx ng build
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+
+      - name: APK bauen
+        id: apk
+        env:
+          # Nur bei echten Releases; Probeläufe bekommen nie Secrets.
+          KEYSTORE_B64: ${{ needs.prepare.outputs.dry_run == 'false' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KS_PASS: ${{ needs.prepare.outputs.dry_run == 'false' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ needs.prepare.outputs.dry_run == 'false' && secrets.ANDROID_KEY_ALIAS || '' }}
+          KEY_PASS: ${{ needs.prepare.outputs.dry_run == 'false' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          signed_with=debug
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/since-release.jks"
+            echo "$KEYSTORE_B64" | base64 -d > "$ANDROID_KEYSTORE_FILE"
+            export ANDROID_KEYSTORE_PASSWORD="$KS_PASS" ANDROID_KEY_ALIAS="$KEY_ALIAS" ANDROID_KEY_PASSWORD="$KEY_PASS"
+            signed_with=release
+          else
+            echo "::warning::Keine Android-Keystore-Secrets: das APK wird mit einem Debug-Schlüssel signiert."
+          fi
+          npx cap sync android
+          (cd android && ./gradlew assembleRelease)
+          rm -f "$RUNNER_TEMP/since-release.jks"
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "::error::$apk fehlt (unsigniert?)"; ls -R android/app/build/outputs/apk; exit 1; }
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$apk"
+          echo "signed_with=$signed_with" >> "$GITHUB_OUTPUT"
+          mkdir -p ../dist
+          cp "$apk" "../dist/since-$SINCE_VERSION.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          if-no-files-found: error
+          path: dist/since-${{ needs.prepare.outputs.version }}.apk
+
+  publish:
+    name: Signieren und veröffentlichen
+    needs: [prepare, firmware, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      SIGNED_WITH: ${{ needs.app.outputs.signed_with }}
+      SINCE_UPDATE_PUBKEY_HEX: ${{ needs.prepare.outputs.dry_run == 'true' && '724fdf402932ba1fa755fff221f7cdc54eaa099416287edd49cbd11df0feeaf8' || vars.SINCE_UPDATE_PUBKEY_HEX || secrets.SINCE_UPDATE_PUBKEY_HEX }}
+      MIN_VERSION: ${{ vars.SINCE_UPDATE_MIN_VERSION }}
+      PAGES_URL: ${{ vars.SINCE_PAGES_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r tools/release/requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware
+          path: build
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: build
+
+      - name: URLs bestimmen
+        run: |
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          repo="${GITHUB_REPOSITORY#*/}"
+          pages="${PAGES_URL:-https://$owner.github.io/$repo}"
+          pages="${pages%/}"
+          {
+            echo "PAGES=$pages"
+            echo "RELEASE_URL=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          } >> "$GITHUB_ENV"
+          echo "Pages: $pages"
+
+      - name: Release-Notes
+        run: |
+          mkdir -p notes
+          fallback=""
+          [ "$DRY_RUN" = "true" ] && fallback="--fallback-unreleased"
+          python3 tools/release/changelog_notes.py "$VERSION" $fallback --format short --out notes/short.txt
+          python3 tools/release/changelog_notes.py "$VERSION" $fallback --out notes/changelog.md
+          {
+            cat notes/changelog.md
+            echo
+            if [ "$SIGNED_WITH" != "release" ]; then
+              echo "> **Hinweis:** Das APK ist nur mit einem Debug-Schlüssel signiert. Vor der Installation"
+              echo "> muss eine vorher installierte since-App eventuell deinstalliert werden."
+              echo
+            fi
+            echo "**Installieren:** Web-Flasher unter $PAGES/ (Chrome/Edge, USB-C)."
+            echo "Geräte mit WLAN und \`autoUpdate\` aktualisieren sich selbst."
+            echo
+            echo "Prüfsummen: \`SHA256SUMS\`. Update-Manifest: \`manifest.json\`, signiert mit Ed25519,"
+            echo "öffentlicher Schlüssel \`$SINCE_UPDATE_PUBKEY_HEX\`."
+          } > notes/release.md
+          cat notes/short.txt
+
+      - name: Dateien zusammenstellen
         run: |
           mkdir -p dist
-          cp firmware/.pio/build/ee04/firmware.bin dist/
-          cp firmware/.pio/build/ee04/firmware.factory.bin dist/
-          cp firmware/.pio/build/ee04/littlefs.bin dist/
-          (cd dist && sha256sum *.bin > SHA256SUMS)
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*
-          generate_release_notes: true
-      - name: Web-Flasher vorbereiten
+          cp build/firmware.bin build/firmware.factory.bin build/littlefs.bin "dist/"
+          cp "build/since-$VERSION.apk" dist/
+          (cd dist && sha256sum firmware.bin firmware.factory.bin littlefs.bin "since-$VERSION.apk" > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Update-Manifest signieren
+        env:
+          UPDATE_SIGNING_KEY: ${{ needs.prepare.outputs.dry_run == 'false' && secrets.UPDATE_SIGNING_KEY || '' }}
         run: |
-          mkdir -p site
-          cp docs/flasher/index.html docs/flasher/manifest.json site/
-          cp dist/firmware.factory.bin dist/littlefs.bin site/
-          sed -i "s/__VERSION__/${GITHUB_REF_NAME#v}/" site/manifest.json
-      - uses: actions/upload-pages-artifact@v3
+          if [ -z "$SINCE_UPDATE_PUBKEY_HEX" ]; then
+            echo "::error::Kein öffentlicher Update-Schlüssel (SINCE_UPDATE_PUBKEY_HEX)."
+            exit 1
+          fi
+          key=()
+          if [ "$DRY_RUN" = "true" ]; then
+            key=(--key-file shared/fixtures/update/test_key.json)
+          fi
+          min=()
+          if [ "$DRY_RUN" = "true" ]; then
+            min=(--min-version 0.0.0)  # Probelauf-Versionen sind kleiner als die Basisversion
+          elif [ -n "$MIN_VERSION" ]; then
+            min=(--min-version "$MIN_VERSION")
+          fi
+          python3 tools/release/make_manifest.py "${key[@]}" "${min[@]}" \
+            --version "$VERSION" --channel stable \
+            --notes-file notes/short.txt \
+            --base-url "$PAGES/update" \
+            --firmware dist/firmware.bin --littlefs dist/littlefs.bin \
+            --pubkey-hex "$SINCE_UPDATE_PUBKEY_HEX" \
+            --out dist/manifest.json
+          cat dist/manifest.json
+
+      - name: Pages-Seite bauen
+        run: |
+          mkdir -p site/update site/app
+          touch site/.nojekyll
+          cp dist/manifest.json site/update/stable.json
+          cp dist/firmware.bin "site/update/firmware-$VERSION.bin"
+          python3 tools/release/make_flasher.py --version "$VERSION" --site site \
+            --factory dist/firmware.factory.bin --littlefs dist/littlefs.bin \
+            --partitions build/partitions.bin --release-url "$RELEASE_URL"
+          python3 tools/release/make_app_latest.py --version "$VERSION" \
+            --apk "dist/since-$VERSION.apk" --repo "$GITHUB_REPOSITORY" \
+            --notes-file notes/short.txt --out site/app/latest.json
+          cat site/app/latest.json
+          find site -type f | sort
+
+      - name: Ergebnis prüfen
+        run: |
+          python3 tools/release/verify_manifest.py site/update/stable.json --dir site/update --expect-version "$VERSION"
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 - <<'EOF'
+          import hashlib, json, os
+          v = os.environ["VERSION"]
+          app = json.load(open("site/app/latest.json"))
+          assert app["versionName"] == v, app
+          assert app["sha256"] == hashlib.sha256(open("dist/since-%s.apk" % v, "rb").read()).hexdigest()
+          flasher = json.load(open("site/manifest.json"))
+          for part in flasher["builds"][0]["parts"]:
+              assert os.path.isfile(os.path.join("site", part["path"])), part
+          print("app/latest.json und Flasher-Manifest OK")
+          EOF
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.prepare.outputs.dry_run == 'true' && 'release-dry-run' || 'release' }}
+          if-no-files-found: error
+          path: |
+            dist
+            site
+            notes
+
+      - name: GitHub Release erstellen
+        if: needs.prepare.outputs.dry_run == 'false'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: since ${{ needs.prepare.outputs.version }}
+          body_path: notes/release.md
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/firmware.bin
+            dist/firmware.factory.bin
+            dist/littlefs.bin
+            dist/since-${{ needs.prepare.outputs.version }}.apk
+            dist/manifest.json
+            dist/SHA256SUMS
+
+      # Pre-Releases (vX.Y.Z-rc.1) landen nur als GitHub-Release, nicht im stable-Kanal.
+      - uses: actions/upload-pages-artifact@v5
+        if: needs.prepare.outputs.dry_run == 'false' && needs.prepare.outputs.prerelease == 'false'
         with:
           path: site
+          include-hidden-files: true  # .nojekyll
 
   pages:
-    needs: build
+    name: GitHub Pages
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.dry_run == 'false' && needs.prepare.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

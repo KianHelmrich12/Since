@@ -75,6 +75,10 @@ python3 tools/sim.py --config ../shared/fixtures/config/valid/full.json --days 7
 
 Ohne Toolchain: Nach einem Release lässt sich die Firmware im Browser installieren (Chrome/Edge), über den Web-Flasher auf GitHub Pages ([docs/flasher/](docs/flasher/)).
 
+## Updates & Releases
+- **Updates:** Geräte mit WLAN installieren signierte Firmware-Updates von GitHub selbst, wöchentlich oder auf Knopfdruck im Portal bzw. in der App. Bei einem Fehlstart kehren sie automatisch zur Vorversion zurück. Details: [docs/update-protocol.md](docs/update-protocol.md).
+- **Releases:** Ein Release entsteht aus einem Git-Tag `vX.Y.Z`: Firmware, Web-Oberfläche und App-APK werden gebaut, das Update-Manifest signiert und alles auf GitHub veröffentlicht. Anleitung und einmalige Einrichtung: [docs/release.md](docs/release.md).
+
 ## Gehäuse
 Parametrisches OpenSCAD-Modell für 7,5″ und 4,2″ mit STL- und 3MF-Exporten und einer Druckanleitung für Bambu: [enclosure/](enclosure/).
 

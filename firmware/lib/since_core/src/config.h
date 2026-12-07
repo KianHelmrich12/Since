@@ -10,7 +10,7 @@
 
 namespace since {
 
-constexpr int kConfigSchemaVersion = 1;
+constexpr int kConfigSchemaVersion = 2;  // v2: autoUpdate
 
 // Grenzen (Bytes bzw. Zeichen, siehe validate())
 constexpr size_t kMaxNameChars = 32;
@@ -43,6 +43,7 @@ struct Config {
   std::string wifiPassword;  // nur im NVS, nie über die API ausgegeben
   bool ntp = false;
   bool portalSecure = true;  // Hotspot mit zufälligem WPA2-Passwort
+  bool autoUpdate = true;    // signierte Firmware-Updates von GitHub automatisch installieren
 };
 
 Config defaultConfig();

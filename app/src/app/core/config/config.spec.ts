@@ -117,7 +117,7 @@ describe('config', () => {
     expect(applyJson('{', c).status).toBe('invalid_json');
     expect(applyJson('{"name":1}', c).status).toBe('wrong_type');
     expect(applyJson('{"schemaVersion":"1"}', c).status).toBe('wrong_type');
-    expect(applyJson('{"schemaVersion":2}', c).status).toBe('unsupported_version');
+    expect(applyJson('{"schemaVersion":3}', c).status).toBe('unsupported_version');
     expect(applyJson('{"schemaVersion":0}', c).status).toBe('unsupported_version');
     expect(applyJson('{"layout":"riesig"}', c).status).toBe('invalid');
     expect(applyJson('{"update":{"mode":"oft"}}', c).status).toBe('invalid');
@@ -233,5 +233,15 @@ describe('config', () => {
     expect(r.status).toBe('invalid');
     expect(r.issues).toContainEqual({ field: 'name', code: 'unsupported_char' });
     expect(applyJson('{"name":"Jörg · Zoë"}', defaultConfig()).status).toBe('ok');
+  });
+
+  it('migrates v1 documents and turns autoUpdate on', () => {
+    const start = { ...defaultConfig(), autoUpdate: false };
+    const r = applyJson(readFixture('valid', 'legacy_v1.json'), start);
+    expect(r.status).toBe('ok');
+    expect(r.config!.autoUpdate).toBe(true);
+    expect(r.config!.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
+    const off = applyJson('{"schemaVersion":2,"autoUpdate":false}', defaultConfig());
+    expect(off.config!.autoUpdate).toBe(false);
   });
 });

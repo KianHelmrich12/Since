@@ -5,6 +5,7 @@ import {
   ZBadge,
   ZButton,
   ZDialog,
+  ZDisclosure,
   ZPageHeader,
   ZPanel,
   ZSpecItem,
@@ -15,11 +16,15 @@ import {
 import { DEFAULT_TZ } from '../core/config/tz';
 import { DeviceService } from '../core/device.service';
 import { formatDuration, formatEpochInTz, formatPercent, formatVolt } from '../core/format';
-import { errorMessage } from '../core/messages';
+import { UPDATE_STATE_TEXT, errorMessage, resetReasonText } from '../core/messages';
+import { FirmwareUpdateService } from '../core/update/firmware-update.service';
+
+/** Mindestladung für ein Update laut docs/update-protocol.md */
+const MIN_UPDATE_BATTERY = 40;
 
 @Component({
   selector: 'app-status-page',
-  imports: [ZAlert, ZBadge, ZButton, ZPageHeader, ZPanel, ZSpecList],
+  imports: [ZAlert, ZBadge, ZButton, ZDisclosure, ZPageHeader, ZPanel, ZSpecList],
   host: { class: 'z-stack' },
   templateUrl: './status-page.html',
 })
@@ -28,6 +33,7 @@ export class StatusPage {
   private readonly toast = inject(ZToast);
   private readonly dialog = inject(ZDialog);
   private readonly router = inject(Router);
+  protected readonly firmware = inject(FirmwareUpdateService);
 
   protected readonly loading = signal(false);
   protected readonly ending = signal(false);
@@ -40,7 +46,6 @@ export class StatusPage {
     const charging = s.charging === null ? 'unbekannt' : s.charging ? 'ja' : 'nein';
     return [
       { term: 'Name', value: s.name, mono: true },
-      { term: 'Firmware', value: s.fw, mono: true },
       {
         term: 'Akku',
         value: formatPercent(s.batteryPercent),
@@ -60,6 +65,71 @@ export class StatusPage {
     ];
   });
 
+  protected readonly stateText = UPDATE_STATE_TEXT;
+
+  /** Die Firmware meldet keinen Update-Status oder lehnt Updates ab */
+  protected readonly updatesUnsupported = computed(
+    () =>
+      this.firmware.unsupported() ||
+      (this.device.status() !== null && this.device.status()?.update === undefined),
+  );
+
+  protected readonly firmwareItems = computed<ZSpecItem[]>(() => {
+    const s = this.device.status();
+    const u = this.firmware.update();
+    if (!s) return [];
+    const tz = this.device.config()?.tz ?? DEFAULT_TZ;
+    const items: ZSpecItem[] = [{ term: 'Installiert', value: s.fw, mono: true }];
+    if (!u || this.updatesUnsupported()) return items;
+    let verfuegbar: ZSpecItem;
+    if (u.available) verfuegbar = { term: 'Verfügbar', value: u.available, mono: true };
+    else if (u.lastCheck === 0) verfuegbar = { term: 'Verfügbar', value: 'noch nicht gesucht' };
+    else verfuegbar = { term: 'Verfügbar', value: 'keine neuere Version' };
+    items.push(verfuegbar, { term: 'Zustand', value: UPDATE_STATE_TEXT[u.state] ?? u.state });
+    items.push({
+      term: 'Zuletzt gesucht',
+      value: u.lastCheck === 0 ? 'noch nie' : formatEpochInTz(u.lastCheck, tz),
+      mono: u.lastCheck !== 0,
+    });
+    return items;
+  });
+
+  protected readonly diagItems = computed<ZSpecItem[]>(() => {
+    const d = this.firmware.diag();
+    if (!d) return [];
+    return [
+      { term: 'Letzter Neustart', value: resetReasonText(d.resetReason), note: d.resetReason },
+      { term: 'Starts', value: String(d.bootCount), note: 'seit dem letzten Stromverlust' },
+      {
+        term: 'Zurückgesetzt',
+        value: d.rolledBack ? 'ja, letztes Update zurückgenommen' : 'nein',
+      },
+      {
+        term: 'Unbestätigt',
+        value: d.pendingVerify ? 'ja, neue Firmware wartet auf den ersten Zyklus' : 'nein',
+      },
+    ];
+  });
+
+  protected readonly diagSummary = computed(() => {
+    const d = this.firmware.diag();
+    if (!d) return '';
+    const parts = [resetReasonText(d.resetReason), `${d.bootCount} Starts`];
+    if (d.rolledBack) parts.push('Update zurückgenommen');
+    if (d.pendingVerify) parts.push('unbestätigt');
+    return parts.join(', ');
+  });
+
+  /** Fortschritt 0–100 für den Balken, null = kein Balken */
+  protected readonly progress = computed(() => {
+    const u = this.firmware.update();
+    if (!u) return null;
+    if (u.state === 'downloading') return Math.max(0, Math.min(100, Math.round(u.progress)));
+    if (u.state === 'verifying' || u.state === 'installing') return 100;
+    if (u.state === 'checking') return 0;
+    return null;
+  });
+
   constructor() {
     void this.refresh();
   }
@@ -68,7 +138,7 @@ export class StatusPage {
     this.loading.set(true);
     this.error.set('');
     try {
-      await this.device.loadStatus();
+      this.firmware.resume(await this.device.loadStatus());
     } catch (err) {
       this.error.set(errorMessage(err));
     } finally {
@@ -83,6 +153,32 @@ export class StatusPage {
     } catch (err) {
       this.error.set(errorMessage(err));
     }
+  }
+
+  protected nachUpdatesSuchen(): void {
+    void this.firmware.check();
+  }
+
+  protected updateInstallieren(): void {
+    const s = this.device.status();
+    const version = this.firmware.update()?.available ?? 'die neue Version';
+    const akku = s
+      ? ` Der Akku steht gerade bei ${formatPercent(s.batteryPercent)}${s.charging ? ' und lädt' : ''}.`
+      : '';
+    this.dialog
+      .confirm({
+        title: `Update auf ${version} installieren?`,
+        body:
+          'Das Gerät lädt die Firmware über sein WLAN herunter, prüft sie und startet danach neu. ' +
+          `Dafür braucht es ein eingerichtetes WLAN mit Internet und mindestens ${formatPercent(MIN_UPDATE_BATTERY)} Akku oder angeschlossenes USB.` +
+          akku +
+          ' Beim Neustart bricht die Bluetooth-Verbindung ab. Schlägt das Update fehl, läuft die bisherige Firmware weiter.',
+        confirmLabel: 'Update installieren',
+        cancelLabel: 'Abbrechen',
+      })
+      .subscribe((ok) => {
+        if (ok) void this.firmware.install();
+      });
   }
 
   protected setupBeenden(): void {

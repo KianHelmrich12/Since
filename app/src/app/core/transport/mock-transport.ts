@@ -16,6 +16,8 @@ export interface MockTransportOptions {
   mtu?: number;
   devices?: MockDevice[];
   timeoutMs?: number;
+  /** So lange nach einem fertigen Update trennt das Gerät für den Neustart, in ms */
+  restartDelayMs?: number;
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -27,6 +29,8 @@ export class MockTransport implements DeviceTransport {
   private readonly latencyMs: number;
   private readonly mtu: number;
   private readonly timeoutMs?: number;
+  private readonly restartDelayMs: number;
+  private restartTimer: ReturnType<typeof setTimeout> | undefined;
   private scanTimer: ReturnType<typeof setTimeout> | undefined;
   private scanDone: (() => void) | undefined;
   private device: MockDevice | undefined;
@@ -37,6 +41,7 @@ export class MockTransport implements DeviceTransport {
     this.latencyMs = options.latencyMs ?? 120;
     this.mtu = options.mtu ?? 185;
     this.timeoutMs = options.timeoutMs;
+    this.restartDelayMs = options.restartDelayMs ?? 2000;
     this.devices = options.devices ?? [new MockDevice()];
   }
 
@@ -95,8 +100,12 @@ export class MockTransport implements DeviceTransport {
   }
 
   async disconnect(): Promise<void> {
+    clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
     this.channel?.close();
     this.channel = undefined;
+    // Ein fertiges Update ist installiert, auch wenn die App vorher trennt.
+    this.device?.restart();
     this.device = undefined;
     this.onDisconnect = undefined;
   }
@@ -118,8 +127,17 @@ export class MockTransport implements DeviceTransport {
     setTimeout(() => {
       if (this.channel !== channel) return;
       for (const f of frames) channel.receive(f);
+      const device = this.device;
       // Nach exitSetup beendet das Gerät BLE.
-      if (reply['ok'] === true && this.device?.setupEnded) this.simulateDrop();
+      if (reply['ok'] === true && device?.setupEnded) this.simulateDrop();
+      // Nach einem fertigen Update startet das Gerät neu und trennt die Verbindung.
+      if (device?.restartPending && this.restartTimer === undefined) {
+        this.restartTimer = setTimeout(() => {
+          this.restartTimer = undefined;
+          if (this.device !== device) return;
+          this.simulateDrop();
+        }, this.restartDelayMs);
+      }
     }, this.latencyMs);
   }
 }

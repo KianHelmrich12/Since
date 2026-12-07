@@ -22,3 +22,4 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:.25rem 1rem}dt{color:var(--mu
 #msg{position:fixed;left:1rem;right:1rem;bottom:1rem;padding:.75rem 1rem;border-radius:8px;background:var(--acc);color:var(--bg);display:none}
 #msg.err{background:var(--err);color:#fff}
 progress{width:100%}
+.mut{color:var(--mut);font-size:.9rem}#unotes{white-space:pre-line}
