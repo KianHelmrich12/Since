@@ -155,7 +155,7 @@ def refresh_checks(so):
     check(dev.refresh_stats.get("mismatches") == 0,
           "keine veralteten Pixel außerhalb der Teilfenster (%s)" % dev.refresh_stats)
     shot(dev, "09-teil-refresh")
-    r = dev.wake("key1")
+    dev.wake("key1")
     check(dev.refreshes[-1][1] == "full" and dev.refreshes[-1][2] == "forced", "Taste 2: Voll-Refresh")
 
 
