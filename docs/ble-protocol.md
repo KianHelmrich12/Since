@@ -80,10 +80,16 @@ Gilt für `GET /api/status` und `getStatus`.
   "rtcLostPower": false,
   "nowUtc": 1795000000,
   "lastSync": 1794400000,
-  "setupRemainingS": 512
+  "setupRemainingS": 512,
+  "temperatureC": 21.25
 }
 ```
 `lastSync` ist `0`, wenn noch nie synchronisiert wurde. `charging` ist `null`, wenn das Gerät den Ladezustand nicht ermitteln kann.
+`temperatureC` ist die Temperatur des DS3231-Sensors im Gehäuse in °C (Auflösung 0,25 °C), `null`, wenn die RTC fehlt oder nicht antwortet. Ältere Firmware lässt das Feld weg.
+Die Firmware nutzt den Wert so (Logik in `since_core/temperature.h`, `since::updateTemperatureOk`):
+- **Display:** Außerhalb von 0–50 °C zeichnet das Gerät nicht. Das alte Bild bleibt stehen, das Gerät versucht es stündlich erneut. Wieder gezeichnet wird ab 2 °C bzw. bis 48 °C (Hysterese 2 °C).
+- **Akku:** Unter 10 °C wird die gemessene Spannung für Akkustufe und Akkuanzeige auf dem Display um 2 mV/°C angehoben, höchstens um 40 mV. `batteryMv` und `batteryPercent` im Status zeigen weiter den Messwert.
+- **Updates:** nur bei 0–45 °C, sonst Fehler `temperature` (siehe [update-protocol.md](update-protocol.md)).
 
 ## Config-Schema
 Maßgeblich sind `firmware/lib/since_core/src/config.h` und die Fixtures in `shared/fixtures/config/`.

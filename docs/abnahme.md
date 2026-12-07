@@ -58,3 +58,39 @@ pio run -e ee04 -t upload          # Ausgangszustand: gute Firmware per USB
 - [ ] **Absturzschleife einer bestätigten Firmware (Pause):** `panic.bin` per USB flashen (`PLATFORMIO_BUILD_SRC_FLAGS="-DSINCE_TEST_CRASH=1" pio run -e ee04 -t upload`). Per USB geflasht gilt es nicht als Update, also gibt es keinen Rollback. Nach dem dritten Panic in Folge meldet die serielle Ausgabe `boot: Absturzschleife, Pause 3600 s`, und das Gerät schläft. Den Strom im Schlaf messen: er muss dem normalen Ruhestrom entsprechen. Ein Tastendruck weckt das Gerät für genau einen weiteren Versuch, nach dem Panic folgt sofort die nächste Pause. Danach `good.bin` per USB flashen: nach dem ersten Zyklus steht `fails=0`.
 - [ ] **Rollback ohne Vorversion:** Mit `good.bin` (USB, liegt in app0) `panic.bin` per Portal installieren (landet in app1). Sofort danach app0 löschen: `esptool.py --chip esp32s3 erase_region 0x10000 0x640000` (Offsets aus `default_16MB.csv`). Nach dem 3. Start erscheint `boot: Rollback fällig, aber keine Vorversion`, `diag.pendingVerify` bleibt `true`, und es greift die Pause aus dem vorigen Punkt. Wiederherstellung per USB.
 - [ ] **Bootloader-Netz:** Beim ersten Start nach einem Update per Portal meldet die serielle Ausgabe `boot: neues Bild, idf=pending`. Dann hat der ESP-IDF-Bootloader den Rollback-Zustand gesetzt und schaltet bei einem Absturz vor `setup()` selbst zurück. Steht dort `idf=new`, wertet der Bootloader den Zustand nicht aus: Das Software-Netz (3 Starts) funktioniert trotzdem, das Bootloader-Netz aber nicht. In diesem Fall melden.
+
+## Temperatur
+Der Temperatursensor der DS3231 steuert Display-Schutz, Akku-Korrektur und Update-Sperre
+(Regeln: `since_core/temperature.h`, [ble-protocol.md](ble-protocol.md) unter „Status-Objekt“).
+Benötigt werden ein Kühlschrank (≈ 4–7 °C), ein Gefrierfach (≈ −18 °C), ein Thermometer, das mit
+ins Gerät bzw. direkt neben die Platine gelegt wird, das USB-Kabel für die serielle Ausgabe
+(`temp: … C`) und das Handy mit Portal oder App. Akku vorher voll laden. Kondenswasser: das Gerät
+nach dem Gefrierfach in einem verschlossenen Gefrierbeutel auftauen lassen, erst danach öffnen.
+- [ ] **Raumtemperatur:** Setup-Modus, Status in App oder Portal: `temperatureC` weicht höchstens
+  ±3 °C vom Thermometer ab (Genauigkeit DS3231 laut Datenblatt). Die App zeigt die Temperatur
+  unter „Status“.
+- [ ] **Negativer Wert:** Gerät mindestens 1 h ins Gefrierfach legen, danach Taste 2 drücken und
+  sofort die serielle Ausgabe lesen (Gerät dafür kurz herausnehmen, USB anstecken). Erwartet
+  `temp: -1x.xx C` mit negativem Vorzeichen, nicht 2xx °C, und
+  `temp: Display ausserhalb 0..50 C, altes Bild bleibt`. Das Display bleibt unverändert, es blitzt
+  nicht.
+- [ ] **Stündlicher neuer Versuch:** Im Gefrierfach lassen. Die serielle Ausgabe beim nächsten
+  Aufwachen (oder `sleep until …`) zeigt einen Abstand von 3600 s statt bis zur nächsten
+  Tagesgrenze.
+- [ ] **Hysterese und Rückkehr:** Gerät herausnehmen und im Beutel auftauen lassen. Zwischen 0 und
+  2 °C wird noch nicht gezeichnet. Spätestens eine Stunde nachdem das Thermometer über 2 °C zeigt,
+  zeichnet das Gerät das aktuelle Bild (auch ein im Frost erzwungenes Neuzeichnen per Taste 2 wird
+  nachgeholt). Das Bild ist vollständig, ohne Geisterbilder.
+- [ ] **Kühlschrank (im Bereich):** Gerät 1 h in den Kühlschrank. Taste 2 zeichnet normal (über
+  2 °C). Die serielle Ausgabe zeigt den Wert, er passt ±3 °C zum Thermometer.
+- [ ] **Akku in der Kälte:** Mit Akku um 3,5 V (Labornetzteil statt Akku oder fast leerer Akku)
+  im Kühlschrank: Unter 10 °C erscheint „Bitte laden“ erst unterhalb von ≈ 3,48–3,49 V
+  (Korrektur 2 mV/°C, höchstens 40 mV). Ein Akku unter 3,46 V bleibt auch im Gefrierfach kritisch.
+- [ ] **Update-Sperre:** Im Kühlschrank ist ein Update möglich (über 0 °C). Direkt aus dem
+  Gefrierfach (unter 0 °C) meldet „Update installieren“ den Fehler `temperature`, die App zeigt
+  „Das Gerät ist zu kalt oder zu warm für ein Update …“. Die Firmware bleibt unverändert.
+- [ ] **Wärme (optional):** Gerät in die Nähe einer Heizung bis über 45 °C (nie über 60 °C):
+  Update wird mit `temperature` abgelehnt. Über 50 °C wird nicht mehr gezeichnet, unter 48 °C
+  wieder.
+- [ ] **Ruhestrom:** Das Lesen der Temperatur ändert den Schlafstrom nicht (gleicher Wert wie in
+  Phase 5).
