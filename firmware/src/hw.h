@@ -20,6 +20,9 @@ bool rtcSet(since::Epoch utc);
 bool rtcLostPower();        // OSF-Flag
 bool rtcSetAlarm(since::Epoch utc);  // Alarm 1 auf Datum/Uhrzeit (UTC)
 void rtcClearAlarm();
+// Temperatursensor der DS3231 (0,25 °C, wandelt selbst alle 64 s). false: RTC fehlt oder
+// Lesefehler (*celsius bleibt dann unverändert).
+bool rtcTemperature(float* celsius);
 
 // --- Akku
 int batteryMillivolts();    // Mittelwert, ADC-Teiler kurz eingeschaltet

@@ -17,6 +17,7 @@ bool g_rtcOk = false;
 
 constexpr uint8_t kDs3231Addr = 0x68;
 constexpr uint8_t kRegControl = 0x0E;
+constexpr uint8_t kRegTempMsb = 0x11;
 constexpr uint8_t kBitBbsqw = 0x40;   // INT auch im Batteriebetrieb
 constexpr uint8_t kBitIntcn = 0x04;   // INT statt Rechteck
 constexpr uint8_t kBitA1ie = 0x01;
@@ -92,6 +93,23 @@ bool rtcSetAlarm(since::Epoch utc) {
 
 void rtcClearAlarm() {
   if (g_rtcOk) g_rtc.clearAlarm(1);
+}
+
+bool rtcTemperature(float* celsius) {
+  if (!g_rtcOk) return false;
+  // Eigenes Lesen statt RTC_DS3231::getTemperature(): RTClib 2.1.4 wertet das MSB (0x11)
+  // vorzeichenlos aus, −5 °C käme als 251 °C an. Datenblatt DS3231 (Rev. 10), „Temperature
+  // Registers (11h–12h)“: MSB Zweierkomplement in °C, Bits 7:6 von 12h = Viertelgrad.
+  Wire.beginTransmission(kDs3231Addr);
+  Wire.write(kRegTempMsb);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(kDs3231Addr, static_cast<uint8_t>(2)) != 2) return false;
+  const int8_t msb = static_cast<int8_t>(Wire.read());
+  const uint8_t lsb = static_cast<uint8_t>(Wire.read());
+  const float c = static_cast<float>(msb) + static_cast<float>(lsb >> 6) * 0.25f;
+  if (c < -40.0f || c > 85.0f) return false;  // außerhalb des Sensorbereichs: Lesefehler
+  *celsius = c;
+  return true;
 }
 
 int batteryMillivolts() {
