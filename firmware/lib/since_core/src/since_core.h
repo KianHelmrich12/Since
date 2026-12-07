@@ -12,6 +12,7 @@
 #include "framing.h"
 #include "i18n.h"
 #include "milestones.h"
+#include "refresh.h"
 #include "schedule.h"
 #include "screen.h"
 #include "setup.h"

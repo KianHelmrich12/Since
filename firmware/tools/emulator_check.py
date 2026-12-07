@@ -8,6 +8,8 @@
 #     fehlerhaftes Update mit Rollback (gleiche Logik wie src/boot_guard.cpp).
 #  4. Temperatur: bei −5 °C kein Neuzeichnen, stündlicher neuer Versuch, Hysterese bis 2 °C,
 #     bei 20 °C wird gezeichnet; status.temperatureC (since_core/temperature.h).
+#  5. Teil-Refresh: zwei Tage mit Uhrzeit-Anzeige (stündlich neu) → überwiegend Teil-Refreshes,
+#     mindestens alle 24 h ein Voll-Refresh, nie veraltete Pixel außerhalb des Fensters.
 import json
 import os
 import sys
@@ -103,7 +105,58 @@ def temperature_checks(dev):
     check(r["drawn"] and not r["temperatureBlocked"] and dev.frame == frames + 1,
           "20 °C: zeichnet beim nächsten Aufwachen (vorgemerktes Neuzeichnen)")
     check(dev.next_wake - dev.world > 3600, "20 °C: wieder normaler Weckplan")
-    shot(dev, "07-nach-frost")
+    shot(dev, "08-nach-frost")
+
+
+def refresh_checks(so):
+    """Teil-Refresh im Normalbetrieb (since::decideRefresh + render::layout wie auf dem Gerät)."""
+    import datetime as dt
+    state = os.path.join(tempfile.mkdtemp(), "nvs.json")
+    dev = emulator.Device(so, state, speed=0)
+    # 09:40 lokal (MEZ/MESZ egal): Einrichten vor dem ersten stündlichen Wechsel um :15
+    now = dt.datetime.fromtimestamp(dev.world, dt.timezone.utc)
+    dev.world = dt.datetime(now.year, now.month, now.day, 7, 40, tzinfo=dt.timezone.utc).timestamp() + 86400
+    dev.wake("power_on")
+    check(dev.refreshes[-1][1] == "full", "Einschalten: Voll-Refresh (%s)" % dev.refreshes[-1][2])
+    dev.wake("key0")
+    check(dev.refreshes[-1][1] == "full", "Setup-Screen: Voll-Refresh")
+    resp = dev.api("setConfig", json.dumps({"name": "Mila", "occasion": "seit deiner Geburt",
+                                             "event": "2023-03-12T08:15", "showTime": True}))
+    check(resp["http"] == 200, "Config mit Uhrzeit-Anzeige gespeichert")
+    dev.api("setTime", json.dumps({"epoch": int(dev.world)}))
+    dev.api("exitSetup")
+    dev.advance(5)
+    check(dev.refreshes[-1][1] == "full", "nach dem Setup: Voll-Refresh (%s)" % dev.refreshes[-1][2])
+
+    start = dev.world
+    first = len(dev.refreshes)
+    dev.advance(2 * 86400)
+    rs = dev.refreshes[first:]
+    day = [r for r in rs if r[0] < start + 86400]
+    fulls = [r for r in day if r[1] == "full"]
+    partials = [r for r in day if r[1] == "partial"]
+    check(len(day) >= 23 and len(partials) >= 2 * len(fulls),
+          "ein Tag Normalbetrieb: überwiegend Teil-Refreshes (%d Teil, %d voll)" % (len(partials), len(fulls)))
+    times = [start] + [r[0] for r in rs if r[1] == "full"] + [dev.world]
+    gap = max(b - a for a, b in zip(times, times[1:]))
+    check(gap <= 86400, "mindestens alle 24 h ein Voll-Refresh (größte Lücke %.1f h)" % (gap / 3600))
+    reasons = sorted({r[2] for r in rs if r[1] == "full"})
+    check("nightly" in reasons, "täglicher Voll-Refresh bevorzugt nach 02:00 (Gründe: %s)" % ", ".join(reasons))
+    run = longest = 0
+    for r in rs:
+        run = run + 1 if r[1] == "partial" else 0
+        longest = max(longest, run)
+    check(longest <= 12, "höchstens 12 Teil-Refreshes in Folge (%d)" % longest)
+    rects = [r[3] for r in rs if r[1] == "partial"]
+    check(all(x % 8 == 0 and w % 8 == 0 and 0 < w and 0 < h and y + h <= 480 and x + w <= 800
+              for x, y, w, h in rects), "Teilfenster auf das 8-px-Raster ausgerichtet")
+    check(max(w * h for x, y, w, h in rects) < 800 * 480 // 2,
+          "Teilfenster deckt nur geänderte Zeilen ab (größtes %d px²)" % max(w * h for x, y, w, h in rects))
+    check(dev.refresh_stats.get("mismatches") == 0,
+          "keine veralteten Pixel außerhalb der Teilfenster (%s)" % dev.refresh_stats)
+    shot(dev, "07-teil-refresh")
+    r = dev.wake("key1")
+    check(dev.refreshes[-1][1] == "full" and dev.refreshes[-1][2] == "forced", "Taste 2: Voll-Refresh")
 
 
 SHOT_DIR = os.environ.get("EMU_SCREENSHOT_DIR")
@@ -238,6 +291,10 @@ def main():
     english_checks(dev)
     boot_guard_checks(dev)
     temperature_checks(dev)
+    check(dev.refresh_stats.get("mismatches") == 0,
+          "Durchlauf: keine veralteten Pixel nach Teil-Refreshes (%s)" % dev.refresh_stats)
+
+    refresh_checks(so)
 
     print("\n%d Fehler" % len(failures))
     sys.exit(1 if failures else 0)

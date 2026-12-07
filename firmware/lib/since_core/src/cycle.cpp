@@ -2,6 +2,7 @@
 #include "cycle.h"
 
 #include "schedule.h"
+#include "tz.h"
 
 namespace since {
 namespace {
@@ -40,6 +41,25 @@ CycleResult runCycle(const CycleInputs& in) {
     r.draw = in.forceRedraw || fp != in.lastFingerprint;
     if (r.draw) r.fingerprint = fp;
   }
+
+  // --- Teil-Refresh (refresh.h): FULL oder PARTIAL? ---------------------------------------
+  r.refreshState = in.refresh;
+  if (r.draw) {
+    TimeZone tz;
+    if (!TimeZone::parse(in.config.tz, &tz)) tz = TimeZone::utc();
+    const DateTime local = tz.toLocal(in.nowUtc);
+    RefreshInputs ri;
+    ri.state = in.refresh;
+    ri.next = r.model;
+    ri.nowUtc = in.nowUtc;
+    ri.localSecondOfDay = local.hour * 3600 + local.minute * 60 + local.second;
+    ri.battery = r.level;
+    ri.force = in.forceRedraw;
+    ri.layout = in.layout;
+    r.refresh = decideRefresh(ri);
+    r.refreshState = afterRefresh(in.refresh, r.model, r.refresh.mode, in.nowUtc);
+  }
+  // --- Ende Teil-Refresh
 
   // Ohne gültige Uhrzeit kein sinnvoller Alarm: nur Tasten bzw. täglicher Timer.
   r.nextWakeUtc = lostPower ? in.nowUtc + kMaxSleepS : nextWakeUtc(in.config, in.nowUtc, critical);

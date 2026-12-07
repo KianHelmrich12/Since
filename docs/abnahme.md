@@ -94,3 +94,27 @@ nach dem Gefrierfach in einem verschlossenen Gefrierbeutel auftauen lassen, erst
   wieder.
 - [ ] **Ruhestrom:** Das Lesen der Temperatur ändert den Schlafstrom nicht (gleicher Wert wie in
   Phase 5).
+
+## Teil-Refresh
+Regeln und Logik: `firmware/lib/since_core/src/refresh.h`, Ansteuerung: `firmware/src/display.cpp`
+(GxEPD2 `GxEPD2_750_GDEY075T7`, schnelle Teil-Wellenform aus dem OTP). Der Emulator prüft nur
+Entscheidung und Fenster; Ghosting, Bildqualität und Strom lassen sich nur am echten Panel
+prüfen. Benötigt: serielle Ausgabe (`pio device monitor -b 115200`), Handy für Portal und Fotos,
+Strommessgerät bzw. Power-Profiler wie in [power.md](power.md) „Messung“.
+
+Vorbereitung: Im Portal ein Ereignis mit **Uhrzeit anzeigen** speichern (dann ändert sich der
+Text stündlich), „Fertig“. Jeder Zyklus meldet seriell
+`refresh: full|partial (<Grund>) window x,y wxh, partials since full n`. Für den Langlauf das
+Gerät am Abend starten (z. B. 18:00) und bis zum nächsten Vormittag laufen lassen.
+
+- [ ] **Erster Refresh voll:** Einschalten (RESET) und das Ende von „Fertig“ zeigen `refresh: full (unknown_content)` bzw. `full (forced)`, das Panel blinkt wie bisher.
+- [ ] **Teil-Refresh sichtbar richtig:** Der nächste stündliche Wechsel meldet `partial (partial)` mit einem Fenster um die Kopfzeile (typisch 672×36 px bei y≈223). Das Panel blinkt nicht; nur die Kopfzeile ändert sich. Rest des Bildes (Titel, Akku-Symbol, Ränder) bleibt unverändert, keine Streifen, keine invertierten oder grauen Flächen außerhalb des Fensters. Foto machen.
+- [ ] **Kein Müll nach dem Deep Sleep:** Mehrere Teil-Refreshes hintereinander (jeweils nach Deep Sleep, Panel war in Hibernate und stromlos) zeigen keine Reste des Bildes von vor zwei Zyklen und keine Störungen an den Fensterkanten (x auf 8 px ausgerichtet).
+- [ ] **Ghosting nach N Teil-Refreshes:** Nach dem 12. Teil-Refresh in Folge (`partials since full 12`) das Panel fotografieren, schräg und frontal. Schatten früherer Ziffern in der Kopfzeile notieren (keine / schwach / deutlich). Der 13. Zyklus muss `full (partial_limit)` melden und das Ghosting vollständig entfernen (Foto). Bei deutlichem Ghosting schon vor dem 12. Teil-Refresh: Anzahl notieren und melden (dann `kMaxPartials` senken).
+- [ ] **Nächtlicher Voll-Refresh:** In den Protokollen des Langlaufs meldet der erste Zyklus nach 02:00 Lokalzeit `full (nightly)` (falls nicht gerade ein `partial_limit` fällig war). Zwischen zwei Voll-Refreshes liegen nie mehr als 24 h und nie mehr als 12 Teil-Refreshes.
+- [ ] **Bildschirmwechsel voll:** Taste 3 (Layout) und ein Meilenstein-Banner (Datum des Ereignisses auf heute stellen) melden `full (kind_change)`; Taste 2 `full (forced)`; Taste 1 (Setup-Screen mit QR) wird voll gezeichnet, nach „Fertig“ ebenfalls.
+- [ ] **Bildqualität:** Text nach einem Teil-Refresh ist so schwarz und scharf wie nach einem Voll-Refresh (Fotos nebeneinander). Kein Grauschleier in hellen Flächen innerhalb des Fensters.
+- [ ] **Kälte:** Die schnelle Teil-Wellenform nutzt eine feste Temperatur (GxEPD2: `useFastPartialUpdateFromOTP`). Einen Teil-Refresh bei ca. 5 °C (Kühlschrank, Gerät 30 min vorher hineinlegen) und bei Raumtemperatur vergleichen. Bei schlechtem Ergebnis melden.
+- [ ] **Strom Teil-Refresh:** Power-Profiler in Reihe zum Akku, USB ab. Ladung eines ganzen Weckzyklus mit Teil-Refresh und mit Voll-Refresh (Taste 2) messen, jeweils in mAs und Dauer der Aktivphase. Annahme in `tools/sim` und power.md: Voll 4,5 s × 35 mA = 158 mAs, Teil 1,2 s × 35 mA = 42 mAs. Messwerte in power.md „Ergebnisse“ eintragen und `--draw-ms/--partial-ms` anpassen.
+- [ ] **Ruhestrom unverändert:** Nach einem Teil-Refresh ist der Deep-Sleep-Strom gleich dem nach einem Voll-Refresh (Panel in Hibernate, VCC_3V3 aus).
+- [ ] **Speicher:** Der Teil-Refresh braucht 48 KB Heap für das alte Bild. Die serielle Ausgabe zeigt nie `display: no memory for partial refresh` (sonst fällt das Gerät auf einen Voll-Refresh zurück).

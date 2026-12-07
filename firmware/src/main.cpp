@@ -18,6 +18,7 @@
 #include "ntp_sync.h"
 #include "ota_update.h"
 #include "portal.h"
+#include "render.h"
 #include "since_core.h"
 #include "version.h"
 
@@ -27,6 +28,14 @@ namespace {
 RTC_DATA_ATTR uint32_t g_lastFingerprint = 0;
 RTC_DATA_ATTR int g_batteryLevel = static_cast<int>(since::BatteryLevel::kOk);
 RTC_DATA_ATTR bool g_temperatureBlocked = false;  // Display wegen Temperatur gesperrt (Hysterese)
+// --- Teil-Refresh (since_core/refresh.h): Panelzustand im RTC-Speicher ----------------
+// Gezeigtes Modell, Teil-Refreshes seit dem letzten Voll-Refresh und dessen Zeitpunkt, als
+// Binärblock mit Prüfsumme (≤ 1 KB). RTC-Speicher statt NVS: kein Flash-Schreiben pro Zyklus,
+// kein Mehrverbrauch im Schlaf (RTC-Slow-Memory ist ohnehin an). Nach Stromverlust oder Reset
+// ist er leer bzw. ungültig → der nächste Refresh ist voll (Panelinhalt unbekannt).
+RTC_DATA_ATTR uint8_t g_refreshBlob[since::kRefreshStateMaxBytes];
+RTC_DATA_ATTR uint16_t g_refreshLen = 0;
+// --- Ende Teil-Refresh
 
 constexpr uint32_t kWatchdogMs = 60000;
 constexpr unsigned long kFactoryResetHoldMs = 10000;
@@ -87,6 +96,7 @@ void runSetup(since::Config& cfg, int mv, since::BatteryLevel level) {
   in.setup.passkey = st.passkey;
   display::show(since::buildScreen(in));
   g_lastFingerprint = 0;
+  g_refreshLen = 0;  // Teil-Refresh: Panel zeigt den Setup-Screen → nächster Refresh voll
 
   const bool portalOk = portal::start();
   const bool bleOk = ble::start();
@@ -172,6 +182,7 @@ void setup() {
         device::clearSyncState();
         ble::clearBonds();
         g_lastFingerprint = 0;
+        g_refreshLen = 0;
         ESP.restart();
       }
       setupMode = true;
@@ -226,8 +237,24 @@ void setup() {
   ci.lastFingerprint = g_lastFingerprint;
   ci.temperature = temperature;
   ci.temperatureBlocked = g_temperatureBlocked;
+  // --- Teil-Refresh: Zustand laden, FULL/PARTIAL entscheidet runCycle, Zustand merken ------
+  since::decodeRefreshState(g_refreshBlob, g_refreshLen, &ci.refresh);  // ungültig → FULL
+  ci.layout = render::layout;
   const since::CycleResult cr = since::runCycle(ci);  // gleiche Logik wie im Emulator
-  if (cr.draw) display::show(cr.model);
+  if (cr.draw) {
+    const since::RefreshMode done = display::show(cr.model, cr.refresh, ci.refresh.shown);
+    const since::RefreshState next =
+        done == cr.refresh.mode ? cr.refreshState
+                                : since::afterRefresh(ci.refresh, cr.model, done, now);
+    g_refreshLen = static_cast<uint16_t>(
+        since::encodeRefreshState(next, g_refreshBlob, sizeof g_refreshBlob));  // 0 → FULL
+    Serial.printf("refresh: %s (%s) window %d,%d %dx%d, partials since full %u\n",
+                  done == since::RefreshMode::kFull ? "full" : "partial",
+                  since::refreshReasonName(cr.refresh.reason), cr.refresh.window.x,
+                  cr.refresh.window.y, cr.refresh.window.w, cr.refresh.window.h,
+                  static_cast<unsigned>(next.partialsSinceFull));
+  }
+  // --- Ende Teil-Refresh
   g_lastFingerprint = cr.fingerprint;
   g_temperatureBlocked = cr.temperatureBlocked;
   if (cr.temperatureBlocked) Serial.println("temp: Display ausserhalb 0..50 C, altes Bild bleibt");

@@ -20,6 +20,42 @@ constexpr int kMargin = 24;
 Adafruit_GFX* g_gfx = nullptr;
 U8G2_FOR_ADAFRUIT_GFX g_u8g2;
 
+// --- Feld-Bereiche für den Teil-Refresh (layout()) ------------------------------------
+// mark() ordnet alle folgenden Pixel einem Feld zu; beim normalen Zeichnen ohne Wirkung.
+int g_field = -1;  // -1 = Hintergrund, wird nicht erfasst
+
+void mark(since::Field f) { g_field = static_cast<int>(f); }
+
+// Zeichenfläche, die nur die Bounding-Box der gezeichneten Pixel je Feld mitschreibt.
+class BoundsCanvas : public Adafruit_GFX {
+ public:
+  explicit BoundsCanvas(since::FieldRects* out) : Adafruit_GFX(kW, kH), out_(out) {}
+  void drawPixel(int16_t x, int16_t y, uint16_t) override { add(x, y, 1, 1); }
+  void writePixel(int16_t x, int16_t y, uint16_t) override { add(x, y, 1, 1); }
+  void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t) override { add(x, y, w, 1); }
+  void writeFastHLine(int16_t x, int16_t y, int16_t w, uint16_t) override { add(x, y, w, 1); }
+  void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t) override { add(x, y, 1, h); }
+  void writeFastVLine(int16_t x, int16_t y, int16_t h, uint16_t) override { add(x, y, 1, h); }
+  void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t) override { add(x, y, w, h); }
+  void writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t) override {
+    add(x, y, w, h);
+  }
+  void fillScreen(uint16_t) override {}  // Hintergrund
+
+ private:
+  void add(int x, int y, int w, int h) {
+    if (g_field < 0 || w <= 0 || h <= 0) return;
+    // auf den Bildschirm begrenzen wie die echte Zeichenfläche
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + w > kW ? kW : x + w, y1 = y + h > kH ? kH : y + h;
+    if (x1 <= x0 || y1 <= y0) return;
+    since::Rect& r = out_->r[g_field];
+    r = since::unite(r, since::Rect{x0, y0, x1 - x0, y1 - y0});
+  }
+  since::FieldRects* out_;
+};
+// --- Ende Feld-Bereiche
+
 int textWidth(const std::string& s) { return g_u8g2.getUTF8Width(s.c_str()); }
 
 // Wählt den größten Font, in dem s in maxWidth passt.
@@ -57,6 +93,7 @@ const uint8_t* const kTextFonts[] = {u8g2_font_helvR24_tf, u8g2_font_helvR18_tf,
 
 void battery(const since::ScreenModel& m) {
   if (m.batteryPercent < 0) return;
+  mark(since::Field::kBattery);
   const int x = kW - kMargin - 44, y = 14, w = 40, h = 18;
   g_gfx->drawRect(x, y, w, h, kBlack);
   g_gfx->fillRect(x + w, y + 5, 4, h - 10, kBlack);
@@ -70,6 +107,7 @@ void battery(const since::ScreenModel& m) {
 
 void banner(const std::string& text) {
   if (text.empty()) return;
+  mark(since::Field::kBanner);
   const int y = kH - 84;
   g_gfx->fillRect(0, y, kW, 84, kBlack);
   const uint8_t* const fonts[] = {u8g2_font_helvB24_tf, u8g2_font_helvB18_tf};
@@ -98,14 +136,19 @@ void qr(const std::string& payload, int x, int y, int size) {
 
 void drawStandard(const since::ScreenModel& m) {
   const int maxW = kW - 2 * kMargin;
+  mark(since::Field::kSubtitle);
   fitFont(m.subtitle, kTextFonts, 3, maxW);
   centered(m.subtitle, 64);
+  mark(since::Field::kTitle);
   fitFont(m.title, kTitleFonts, 4, maxW);
   centered(m.title, 160);
+  mark(since::Field::kHeadline);
   fitFont(m.headline, kHeadFonts, 4, maxW);
   centered(m.headline, 250);
+  mark(since::Field::kLine1);
   g_u8g2.setFont(u8g2_font_helvR18_tf);
   centered(m.line1, 310);
+  mark(since::Field::kLine2);
   g_u8g2.setFont(u8g2_font_helvR14_tf);
   centered(m.line2, 354);
   banner(m.banner);
@@ -113,10 +156,13 @@ void drawStandard(const since::ScreenModel& m) {
 
 void drawMinimal(const since::ScreenModel& m) {
   const int maxW = kW - 2 * kMargin;
+  mark(since::Field::kTitle);
   fitFont(m.title, kHeadFonts, 4, maxW);
   centered(m.title, 110);
+  mark(since::Field::kHeadline);
   fitFont(m.headline, kBigHeadFonts, 4, maxW);
   centered(m.headline, 270);
+  mark(since::Field::kLine1);
   g_u8g2.setFont(u8g2_font_helvR14_tf);
   centered(m.line1, kH - 40);
   banner(m.banner);
@@ -124,30 +170,42 @@ void drawMinimal(const since::ScreenModel& m) {
 
 void drawMessage(const since::ScreenModel& m) {
   const int maxW = kW - 2 * kMargin;
+  mark(since::Field::kTitle);
   fitFont(m.title, kTitleFonts, 4, maxW);
   centered(m.title, 190);
+  mark(since::Field::kSubtitle);
   fitFont(m.subtitle, kTextFonts, 3, maxW);
   centered(m.subtitle, 260);
+  mark(since::Field::kLine1);
   g_u8g2.setFont(u8g2_font_helvR18_tf);
   centered(m.line1, 330);
+  mark(since::Field::kLine2);
   centered(m.line2, 370);
 }
 
 void drawSetup(const since::ScreenModel& m) {
   const int qrSize = 360;
   const int qrX = kW - kMargin - qrSize, qrY = (kH - qrSize) / 2;
+  mark(since::Field::kQr);
   qr(m.qr, qrX, qrY, qrSize);
   const int x = kMargin + 8;
+  mark(since::Field::kTitle);
   g_u8g2.setFont(u8g2_font_fub30_tf);
   left(m.title, x, 90);
+  mark(since::Field::kStatic);
   g_u8g2.setFont(u8g2_font_helvB18_tf);
+  mark(since::Field::kSubtitle);
   left(m.hint, x, 160);
   left(m.subtitle, x, 196);
+  mark(since::Field::kHeadline);
   g_u8g2.setFont(u8g2_font_helvR18_tf);
   left(m.headline, x, 232);
+  mark(since::Field::kLine1);
   left("2. " + m.line1, x, 290);
+  mark(since::Field::kLine2);
   g_u8g2.setFont(u8g2_font_helvR14_tf);
   left(m.line2, x, 350);
+  mark(since::Field::kStatic);
   left(m.footer, x, kH - 40);
 }
 
@@ -155,6 +213,7 @@ void drawSetup(const since::ScreenModel& m) {
 
 void draw(Adafruit_GFX& gfx, const since::ScreenModel& m) {
   g_gfx = &gfx;
+  g_field = -1;
   g_u8g2.begin(gfx);
   g_u8g2.setFontMode(1);
   g_u8g2.setFontDirection(0);
@@ -177,6 +236,13 @@ void draw(Adafruit_GFX& gfx, const since::ScreenModel& m) {
       break;
   }
   if (m.kind != since::ScreenKind::kSetup) battery(m);
+  g_field = -1;
+}
+
+void layout(const since::ScreenModel& m, since::FieldRects* out) {
+  *out = since::FieldRects();
+  BoundsCanvas canvas(out);
+  draw(canvas, m);
 }
 
 int missingGlyphs(Adafruit_GFX& gfx, const char* utf8, std::string* report) {
