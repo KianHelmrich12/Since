@@ -1,0 +1,37 @@
+name: Funktionswunsch
+description: Idee für eine neue Funktion oder eine Verbesserung.
+title: "Wunsch: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Worum geht es?
+      description: Welches Problem soll gelöst werden, oder was möchtest du mit since machen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Vorschlag
+      description: Wie könnte es aussehen? Skizzen oder Beispieltexte für das Display helfen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternativen
+    attributes:
+      label: Alternativen
+      description: Welche anderen Lösungen hast du erwogen?
+
+  - type: checkboxes
+    id: auswirkungen
+    attributes:
+      label: Mögliche Auswirkungen
+      description: Hilft bei der Einschätzung, nichts davon schließt den Wunsch aus.
+      options:
+        - label: Braucht WLAN oder Bluetooth außerhalb der Einrichtung (kostet Akkulaufzeit)
+        - label: Ändert das Config-Schema (Firmware und App)
+        - label: Braucht neue Zeichen auf dem Display (nur druckbares Latin-1 möglich)
+        - label: Betrifft das Gehäuse

@@ -1,0 +1,97 @@
+name: Fehlerbericht
+description: Etwas funktioniert nicht wie beschrieben (Gerät, Portal, App, Gehäuse).
+title: "Fehler: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für die Meldung! Sicherheitsprobleme bitte **nicht** hier melden, sondern privat
+        (siehe SECURITY.md). Bitte keine WLAN-Passwörter, Setup-Codes oder Passkeys einfügen.
+
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Bereich
+      multiple: true
+      options:
+        - Firmware / Display
+        - Webportal (Hotspot)
+        - Android-App / Bluetooth
+        - Firmware-Update (OTA, Web-Flasher)
+        - Akku / Strom
+        - Uhrzeit / RTC / NTP
+        - Gehäuse
+        - Emulator / Tools
+        - Doku
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware-Version
+      description: Portal → Status → „Firmware“ (oder `fw` aus `GET /api/status`, z. B. `1.0.0` oder `1.0.0-dev+abc1234`).
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: app
+    attributes:
+      label: App-Version und Handy (falls betroffen)
+      placeholder: "1.0.0, Pixel 7, Android 15"
+
+  - type: textarea
+    id: diag
+    attributes:
+      label: Status und Diagnose aus dem Portal
+      description: |
+        Portal öffnen (Taste 1) → Status. Am vollständigsten ist die Antwort von
+        `http://192.168.4.1/api/status` im Browser des verbundenen Handys. Wichtig sind:
+        `batteryMv`, `batteryPercent`, `charging`, `rtcOk`, `rtcLostPower`, `lastSync`,
+        `update.state`, `update.error`, `diag.resetReason`, `diag.bootCount`,
+        `diag.rolledBack`, `diag.pendingVerify`.
+      render: json
+      placeholder: |
+        { "fw": "1.0.0", "batteryMv": 3912, "rtcOk": true,
+          "update": { "state": "failed", "error": "network" },
+          "diag": { "resetReason": "deepsleep", "bootCount": 12, "rolledBack": false, "pendingVerify": false } }
+
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      placeholder: |
+        1. Taste 1 drücken
+        2. Im Portal …
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Erwartet und tatsächlich
+      description: Was sollte passieren, was ist stattdessen passiert?
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Serielle Ausgabe (optional)
+      description: "`pio device monitor -b 115200`, die letzten Zeilen vor und nach dem Fehler."
+      render: text
+
+  - type: textarea
+    id: fotos
+    attributes:
+      label: Fotos / Screenshots
+      description: Foto vom Display, Screenshot von Portal oder App. Bitte Codes und Passwörter vorher unkenntlich machen.
+
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware
+      description: Panel (Aufdruck), Gehäusevariante, Akku, Änderungen gegenüber hardware/BOM.md.
