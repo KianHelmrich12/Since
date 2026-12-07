@@ -34,6 +34,8 @@ class Hooks : public since::DeviceHooks {
   void requestRedraw() override;
   void requestExitSetup() override;
   void touch() override;
+  std::string checkUpdate() override;  // asynchron, siehe ota_update.h
+  std::string startUpdate() override;
 };
 
 Hooks& hooks();
