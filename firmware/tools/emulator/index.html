@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>since Emulator</title>
 <style>
-  :root{--fg:#1c1c1c;--bg:#f2f1ee;--card:#fff;--mut:#6b6b6b;--line:#dcdad5;--acc:#1c1c1c;--frame:#e9e4da;--ok:#2d7a46;--warn:#b25b00;--err:#b00020}
+  :root{--fg:#1c1c1c;--bg:#f2f1ee;--card:#fff;--mut:#6b6b6b;--line:#dcdad5;--acc:#1c1c1c;--frame:#e9e4da;--ok:#2d7a46;--warn:#b25b00;--err:#b00020;--win:#d0306e}
   @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--fg:#ececec;--bg:#151515;--card:#1f1f1f;--mut:#a0a0a0;--line:#333;--acc:#ececec;--frame:#3a352d}}
   *{box-sizing:border-box}
   body{margin:0;font:15px/1.45 system-ui,sans-serif;color:var(--fg);background:var(--bg)}
@@ -22,6 +22,10 @@
   .paper img{width:100%;height:100%;display:block;image-rendering:pixelated;filter:contrast(.92) brightness(.98)}
   .paper .flash{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
   .paper.refresh .flash{animation:flash 1.2s steps(6)}
+  /* Teil-Refresh: kein Blitz, nur das Fenster kurz umranden */
+  .paper .win{position:absolute;border:2px solid var(--win);box-shadow:0 0 0 9999px rgba(0,0,0,.04);opacity:0;pointer-events:none}
+  .paper.partial .win{animation:win 1.6s ease-out}
+  @keyframes win{0%{opacity:1}70%{opacity:1}100%{opacity:0}}
   @keyframes flash{0%{opacity:0}20%{opacity:1;background:#000}40%{opacity:1;background:#fff}60%{opacity:1;background:#000}80%{opacity:.6;background:#fff}100%{opacity:0}}
   .keys{display:flex;flex-direction:column;gap:.5rem}
   .keys button{width:7.5rem}
@@ -47,7 +51,7 @@
     <section class="card">
       <h2>Gerät</h2>
       <div class="device">
-        <div class="frame"><div class="paper" id="paper"><img id="screen" alt="E-Paper-Anzeige"><div class="flash"></div></div></div>
+        <div class="frame"><div class="paper" id="paper"><img id="screen" alt="E-Paper-Anzeige"><div class="flash"></div><div class="win" id="win"></div></div></div>
         <div class="keys">
           <button data-key="key0" title="KEY0 kurz">Taste 1</button>
           <button data-key="key0_hold" title="KEY0 10 s halten">Taste 1 · 10 s</button>
@@ -57,6 +61,7 @@
         </div>
       </div>
       <p class="muted">Taste 1: Einrichtung · Taste 1 lang: Werksreset · Taste 2: neu zeichnen · Taste 3: Layout</p>
+      <p class="muted" id="rstats"></p>
     </section>
     <section class="card" id="setupCard" hidden>
       <h2>Einrichtung (Hotspot + Bluetooth aktiv)</h2>
@@ -147,11 +152,26 @@ async function refresh() {
   state = s;
   if (s.frame !== lastFrame) {
     $('#screen').src = '/emu/screen.png?f=' + s.frame;
+    const lr = s.refresh && s.refresh.last;
+    const partial = lr && lr.frame === s.frame && lr.mode === 'partial';
     if (lastFrame >= 0) {
-      const p = $('#paper'); p.classList.remove('refresh'); void p.offsetWidth; p.classList.add('refresh');
+      const p = $('#paper');
+      p.classList.remove('refresh', 'partial'); void p.offsetWidth;
+      if (partial) {
+        const [x, y, w, h] = lr.rect, win = $('#win');
+        win.style.left = (x / 8) + '%'; win.style.top = (y / 4.8) + '%';
+        win.style.width = (w / 8) + '%'; win.style.height = (h / 4.8) + '%';
+        p.classList.add('partial');
+      } else {
+        p.classList.add('refresh');  // Voll-Refresh blitzt
+      }
     }
     lastFrame = s.frame;
   }
+  const rs = (s.refresh && s.refresh.stats) || {}, last = s.refresh && s.refresh.last;
+  $('#rstats').textContent = 'Refreshes: ' + (rs.fulls || 0) + ' voll · ' + (rs.partials || 0) + ' Teil' +
+    (last ? ' · zuletzt ' + (last.mode === 'partial' ? 'Teil ' + last.rect[2] + '×' + last.rect[3] + ' px'
+      : 'voll (' + last.reason + ')') : '') + (rs.mismatches ? ' · ' + rs.mismatches + ' Fehler!' : '');
   $('#world').textContent = fmt(s.worldUtc) + (s.speed !== 1 ? '  (×' + s.speed + ')' : '');
   $('#rtc').textContent = fmt(s.rtcUtc) + (s.rtcLostPower ? ' – Zeit verloren' : '');
   $('#next').textContent = s.setup.active ? 'im Setup-Modus' : fmt(s.nextWakeUtc);

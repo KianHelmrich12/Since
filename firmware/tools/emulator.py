@@ -11,7 +11,10 @@
 # NVS (Datei), Tasten, Setup-Modus mit Portal (/portal/) und BLE-RPC für die App (/api/rpc),
 # Abstürze und der Boot-Wächter (status.diag, Rollback nach fehlerhaftem Update, Pause bei
 # Absturzschleifen) mit zwei simulierten OTA-Partitionen.
-# Nicht emuliert: Funk, E-Paper-Wellenformen, Stromverbrauch einzelner Bauteile, echte Updates
+# Teil-Refresh: gleiche Entscheidung wie das Gerät (since::decideRefresh); ein Teil-Refresh
+# übernimmt nur sein Fenster ins Panelbild. Die Browser-Ansicht blitzt nur beim Voll-Refresh
+# und umrandet das Fenster eines Teil-Refreshs kurz.
+# Nicht emuliert: Funk, E-Paper-Wellenformen (Ghosting), Stromverbrauch einzelner Bauteile, echte Updates
 # (updateCheck/updateStart antworten "unsupported").
 import argparse
 import ctypes
@@ -38,7 +41,8 @@ BUILD = os.path.join(ROOT, ".pio", "emulator")
 # Energie-Annahmen wie tools/sim (bis docs/power.md echte Messwerte hat)
 SLEEP_UA = 20.0
 WAKE_MAS = 0.3 * 40
-DRAW_MAS = 4.5 * 35
+DRAW_MAS = 4.5 * 35       # Voll-Refresh
+PARTIAL_MAS = 1.2 * 35    # Teil-Refresh (Annahme, siehe docs/power.md „Teil-Refresh“)
 SETUP_MA = 110.0     # WLAN-AP + BLE aktiv
 CHARGE_MA = 500.0
 CAPACITY_MAS = 2000 * 3600.0
@@ -120,6 +124,9 @@ class Device:
         self.frame = 0
         self.png = b""
         self.log = []
+        self.refreshes = []       # [Weltzeit, "full"|"partial", Grund, [x, y, w, h]]
+        self.last_refresh = None
+        self.refresh_stats = {}
         self.wake("power_on")
 
     # --- Akku
@@ -147,9 +154,15 @@ class Device:
     def apply(self, raw):
         r = json.loads(raw)
         self.add_log(r.get("log", ""))
+        if "refreshStats" in r:
+            self.refresh_stats = r["refreshStats"]
         if r.get("drawn"):
-            self.charge -= DRAW_MAS
+            rf = r.get("refresh") or {"mode": "full", "reason": "?", "rect": [0, 0, 0, 0]}
+            self.charge -= PARTIAL_MAS if rf["mode"] == "partial" else DRAW_MAS
             self.frame += 1
+            self.last_refresh = dict(rf, frame=self.frame)
+            self.refreshes.append([int(self.world), rf["mode"], rf["reason"], rf["rect"]])
+            self.refreshes = self.refreshes[-5000:]
             self.render_png()
         self.charge -= WAKE_MAS
         if "nextWakeUtc" in r:
@@ -254,6 +267,7 @@ class Device:
                 "nextWakeUtc": self.next_wake, "rtcUtc": s.get("rtcUtc", 0),
                 "rtcLostPower": s.get("rtcLostPower", False), "setup": info, "log": self.log[-60:],
                 "diag": json.loads(self.lib.emu_diag()),
+                "refresh": {"last": self.last_refresh, "stats": self.refresh_stats},
             }
 
 
