@@ -22,6 +22,7 @@ import glob
 import hashlib
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -366,7 +367,7 @@ def make_handler(dev):
                         dev.internet = q["internet"][0] == "1"
                     if "temperature" in q:
                         t = float(q["temperature"][0])
-                        if t == t:  # NaN verwerfen
+                        if math.isfinite(t):  # NaN/±inf verwerfen
                             dev.temperature = max(-40.0, min(85.0, round(t * 4) / 4))  # DS3231: 0,25 °C
                     if "crash" in q:
                         dev.crash(max(1, min(10, int(q["crash"][0]))))
