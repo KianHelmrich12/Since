@@ -18,6 +18,7 @@ sys.path.insert(0, HERE)
 import changelog_notes  # noqa: E402
 import keygen  # noqa: E402
 import make_app_latest  # noqa: E402
+import make_flasher  # noqa: E402
 import make_manifest  # noqa: E402
 import release_lib as rl  # noqa: E402
 import verify_manifest  # noqa: E402
@@ -350,6 +351,63 @@ class AppLatestTest(unittest.TestCase):
         code, _, _ = run_quiet(make_app_latest.main, [
             "--version", "1.200.0", "--apk", os.path.join(FIX, "firmware.bin"), "--apk-url", "https://x"])
         self.assertEqual(code, 1)
+
+
+def partition_table(entries):
+    import struct
+    out = b""
+    for ptype, subtype, offset, size, label in entries:
+        out += struct.pack("<HBBII16sI", 0x50AA, ptype, subtype, offset, size, label.encode(), 0)
+    return out + b"\xeb\xeb" + b"\xff" * 30
+
+
+# default_16MB.csv, so wie sie im Build als partitions.bin landet
+DEFAULT_16MB = [(1, 0x02, 0x9000, 0x5000, "nvs"), (1, 0x00, 0xE000, 0x2000, "otadata"),
+                (0, 0x10, 0x10000, 0x640000, "app0"), (0, 0x11, 0x650000, 0x640000, "app1"),
+                (1, 0x82, 0xC90000, 0x360000, "spiffs"), (1, 0x03, 0xFF0000, 0x10000, "coredump")]
+
+
+class FlasherTest(unittest.TestCase):
+    def test_build_site(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parts = os.path.join(tmp, "partitions.bin")
+            with open(parts, "wb") as f:
+                f.write(partition_table(DEFAULT_16MB))
+            site = os.path.join(tmp, "site")
+            code, out, err = run_quiet(make_flasher.main, [
+                "--version", "1.2.3", "--site", site, "--factory", os.path.join(FIX, "firmware.bin"),
+                "--littlefs", os.path.join(FIX, "littlefs.bin"), "--partitions", parts,
+                "--release-url", "https://example.invalid/r/v1.2.3"])
+            self.assertEqual(code, 0, err)
+            with open(os.path.join(site, "manifest.json"), encoding="utf-8") as f:
+                m = json.load(f)
+            self.assertEqual(m["version"], "1.2.3")
+            self.assertEqual(m["builds"][0]["parts"], [
+                {"path": "flasher/firmware.factory-1.2.3.bin", "offset": 0},
+                {"path": "update/littlefs-1.2.3.bin", "offset": 0xC90000}])
+            for part in m["builds"][0]["parts"]:
+                self.assertTrue(os.path.isfile(os.path.join(site, part["path"])))
+            with open(os.path.join(site, "index.html"), encoding="utf-8") as f:
+                html = f.read()
+            self.assertNotIn("__", html)
+            self.assertIn("0xC90000", html)
+            self.assertIn("https://example.invalid/r/v1.2.3", html)
+
+    def test_template_offset_matches_default_table(self):
+        # Die Vorlage nennt den Offset nur zur Dokumentation; er soll trotzdem stimmen.
+        with open(os.path.join(make_flasher.TEMPLATE_DIR, "manifest.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        fs = make_flasher.filesystem_partition(make_flasher.parse_partitions(partition_table(DEFAULT_16MB)))
+        self.assertEqual(m["builds"][0]["parts"][1]["offset"], fs["offset"])
+
+    def test_littlefs_too_large(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parts = os.path.join(tmp, "partitions.bin")
+            with open(parts, "wb") as f:
+                f.write(partition_table([(1, 0x82, 0x9000, 1000, "spiffs")]))
+            with self.assertRaises(ValueError):
+                make_flasher.build("1.2.3", tmp, os.path.join(FIX, "firmware.bin"),
+                                   os.path.join(FIX, "littlefs.bin"), parts)
 
 
 if __name__ == "__main__":
