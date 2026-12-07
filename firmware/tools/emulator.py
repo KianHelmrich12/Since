@@ -55,6 +55,8 @@ def build():
         sys.exit("C/C++-Compiler fehlt")
     core = os.path.join(ROOT, "lib", "since_core", "src")
     gfx = lib_src("Adafruit GFX Library")
+    if os.path.isdir(os.path.join(gfx, "src")):  # ab 1.13: Quellen unter src/
+        gfx = os.path.join(gfx, "src")
     u8 = lib_src("U8g2_for_Adafruit_GFX", "src")
     qr = lib_src("QRCode", "src")
     aj = lib_src("ArduinoJson", "src")
