@@ -301,7 +301,7 @@ static void test_en_special_screens() {
   TEST_ASSERT_EQUAL_STRING("Setup", m.title.c_str());
   TEST_ASSERT_EQUAL_STRING("Wi-Fi: since-AB12", m.subtitle.c_str());
   TEST_ASSERT_EQUAL_STRING("Password: k7mqp2xv9a", m.headline.c_str());
-  TEST_ASSERT_EQUAL_STRING("Then in a browser: http://192.168.4.1", m.line1.c_str());
+  TEST_ASSERT_EQUAL_STRING("Then open: http://192.168.4.1", m.line1.c_str());
   TEST_ASSERT_EQUAL_STRING("Code (app, update): 482913", m.line2.c_str());
   TEST_ASSERT_EQUAL_STRING("1. Scan the QR code or", m.hint.c_str());
   TEST_ASSERT_EQUAL_STRING("Ends after 10 min without activity.", m.footer.c_str());

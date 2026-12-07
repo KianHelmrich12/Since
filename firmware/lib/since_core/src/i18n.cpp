@@ -88,7 +88,7 @@ const Locale kEn = {
     "Wi-Fi: ",
     "no password",
     "Password: ",
-    "Then in a browser: ",
+    "Then open: ",
     "Code (app, update): ",
     "Ends after 10 min without activity.",
     "Please charge",
