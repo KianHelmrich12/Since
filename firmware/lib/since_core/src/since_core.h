@@ -11,6 +11,7 @@
 #include "format_de.h"
 #include "framing.h"
 #include "milestones.h"
+#include "refresh.h"
 #include "schedule.h"
 #include "screen.h"
 #include "setup.h"

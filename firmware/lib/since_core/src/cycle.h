@@ -8,6 +8,7 @@
 #include "battery.h"
 #include "civil.h"
 #include "config.h"
+#include "refresh.h"
 #include "screen.h"
 
 namespace since {
@@ -21,6 +22,10 @@ struct CycleInputs {
   bool brownout = false;        // Reset-Grund Unterspannung
   bool forceRedraw = false;     // Einschalten, Taste 2, nach Setup
   uint32_t lastFingerprint = 0;
+  // --- Teil-Refresh (refresh.h) --------------------------------------------------------
+  RefreshState refresh;         // Panelzustand nach dem letzten Zeichnen (RTC-Speicher)
+  LayoutFn layout = nullptr;    // render::layout; nullptr = Fenster ist der ganze Bildschirm
+  // --- Ende Teil-Refresh
 };
 
 struct CycleResult {
@@ -29,6 +34,10 @@ struct CycleResult {
   ScreenModel model;
   uint32_t fingerprint = 0;  // nach dem Zyklus zu merken (unverändert, wenn nicht gezeichnet)
   Epoch nextWakeUtc = 0;
+  // --- Teil-Refresh (refresh.h): nur gültig, wenn draw ----------------------------------
+  RefreshDecision refresh;      // FULL oder PARTIAL + Fenster
+  RefreshState refreshState;    // nach dem Zyklus zu merken (unverändert, wenn nicht gezeichnet)
+  // --- Ende Teil-Refresh
 };
 
 CycleResult runCycle(const CycleInputs& in);
