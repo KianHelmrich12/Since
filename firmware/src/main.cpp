@@ -10,6 +10,7 @@
 
 #include "ble.h"
 #include "board_ee04.h"
+#include "boot_guard.h"
 #include "config_store.h"
 #include "device.h"
 #include "display.h"
@@ -126,7 +127,21 @@ void setup() {
     while (!Serial && millis() - start < 1500) delay(10);
   }
   Serial.printf("since %s, wake=%d\n", SINCE_FW_VERSION, static_cast<int>(reason));
+  // --- Boot-Wächter (src/boot_guard.h): vor allem, was abstürzen kann. Schaltet nach einem
+  // fehlgeschlagenen Update zurück (Neustart) oder pausiert eine Absturzschleife (1 h Schlaf).
+  bootGuardOnStart();
+  // --- Ende Boot-Wächter
   setupWatchdog();
+#if defined(SINCE_TEST_CRASH)
+  // --- Nur für die Abnahme (docs/abnahme.md, „Update & Rollback“): absichtlich defektes Bild.
+  // 1 = Panic, 2 = Hänger (Task-Watchdog nach 60 s). Nie in Releases.
+  Serial.printf("SINCE_TEST_CRASH=%d\n", SINCE_TEST_CRASH);
+  Serial.flush();
+  if (SINCE_TEST_CRASH == 2) {
+    while (true) delay(1000);
+  }
+  abort();
+#endif
   releaseWakePins();
 
   hw::railOn();
@@ -205,6 +220,10 @@ void setup() {
   const since::CycleResult cr = since::runCycle(ci);  // gleiche Logik wie im Emulator
   if (cr.draw) display::show(cr.model);
   g_lastFingerprint = cr.fingerprint;
+  // --- Boot-Wächter: Zyklus vollständig (Display gezeichnet, Alarm + Schlaf folgen direkt).
+  // Bestätigt neue Firmware und beendet eine Absturzserie.
+  bootGuardCycleCompleted(cr.draw);
+  // --- Ende Boot-Wächter
   const since::Epoch wake = cr.nextWakeUtc;
   Serial.printf("sleep until %lld (in %lld s)\n", static_cast<long long>(wake),
                 static_cast<long long>(wake - now));

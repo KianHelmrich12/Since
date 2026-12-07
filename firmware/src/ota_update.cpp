@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ota_update.h"
 
+#include "boot_guard.h"
+
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include <LittleFS.h>
@@ -283,6 +285,11 @@ void install(const since::UpdateManifest& m) {
       return fail(err);
     }
     storeFsSha(m.littlefs.sha256);
+  }
+  // Neues Image als unbestätigt markieren: bestätigt sich erst nach einem vollständigen
+  // Weckzyklus, sonst Rollback nach 3 Starts (boot_guard, docs/update-protocol.md).
+  if (!bootGuardMarkPendingAfterInstall()) {
+    Serial.println("ota: boot guard konnte das Image nicht markieren (Sicherheitsnetz greift)");
   }
   Serial.printf("ota: %s installed, restart\n", m.version.c_str());
   setState("done", 100);

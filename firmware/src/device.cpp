@@ -6,6 +6,7 @@
 #include <esp_mac.h>
 
 #include "battery.h"
+#include "boot_guard.h"
 #include "config_store.h"
 #include "hw.h"
 #include "ota_update.h"
@@ -52,6 +53,7 @@ since::DeviceStatus Hooks::status() {
   const unsigned long idle = millis() - g_setup.lastActivityMs;
   s.setupRemainingS = idle >= kSetupTimeoutMs ? 0 : static_cast<int>((kSetupTimeoutMs - idle) / 1000);
   s.update = ota::status();
+  s.diag = bootGuardDiag();
   return s;
 }
 
