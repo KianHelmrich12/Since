@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # Push nur auf main; Branches werden über ihren Pull Request geprüft (keine Doppelläufe).
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # Nur lesender Zugriff; kein Job braucht Schreibrechte am Repo.
 permissions:
@@ -10,39 +13,78 @@ permissions:
 
 # Ein neuer Push auf denselben Branch/PR bricht den laufenden Lauf ab.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  PLATFORMIO_VERSION: "6.2.0"
+  PYTHON_VERSION: "3.12"
+
 jobs:
-  firmware:
+  # Welche Bereiche hat die Änderung berührt? Ohne Fremd-Action, per git diff.
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      firmware: ${{ steps.filter.outputs.firmware }}
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/ci/changed_areas.py
+      - name: Zusammenfassung
+        run: |
+          {
+            echo "### Geänderte Bereiche"
+            echo "- Firmware: ${{ steps.filter.outputs.firmware }}"
+            echo "- App: ${{ steps.filter.outputs.app }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  firmware:
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: firmware
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # git describe für die Versionsnummer
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
       - uses: actions/cache@v6
         with:
           path: |
             ~/.platformio
             firmware/.pio/libdeps
-          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          key: pio-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-${{ hashFiles('firmware/platformio.ini') }}
           restore-keys: |
-            pio-${{ runner.os }}-
-      - run: pip install platformio
+            pio-${{ runner.os }}-${{ env.PLATFORMIO_VERSION }}-
+      - run: pip install "platformio==${PLATFORMIO_VERSION}" pillow
       - name: Host-Tests (since_core)
-        run: pio test -e native
+        run: pio test -e native | tee ../native-tests.log
       - name: Firmware bauen
-        run: pio run -e ee04
+        run: pio run -e ee04 | tee ../ee04-build.log
       - name: LittleFS-Image bauen
         run: pio run -e ee04 -t buildfs
       - name: Geräte-Emulator (Fonts + Durchlauf)
-        run: |
-          pip install pillow
-          python3 tools/emulator_check.py
+        env:
+          EMU_SCREENSHOT_DIR: ${{ github.workspace }}/display-screens
+        run: python3 tools/emulator_check.py
+      - name: Größenbudget und Zusammenfassung
+        run: >
+          python3 ../tools/ci/firmware_summary.py
+          --tests ../native-tests.log --build ../ee04-build.log
+          --flash-warn 70 --flash-fail 90 --ram-fail 80
+          --summary-file "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: firmware
@@ -50,9 +92,17 @@ jobs:
             firmware/.pio/build/ee04/firmware.bin
             firmware/.pio/build/ee04/firmware.factory.bin
             firmware/.pio/build/ee04/littlefs.bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: display-screens
+          path: display-screens/*.png
+          if-no-files-found: warn
 
   app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: app
@@ -93,39 +143,55 @@ jobs:
 
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
       - name: Syntax der Python-Tools prüfen
-        run: python3 -m py_compile firmware/tools/*.py tools/ci/*.py
-      - name: Release-Tools testen
+        run: python3 -m py_compile firmware/tools/*.py tools/ci/*.py tools/release/*.py
+      - name: Tests (Release- und CI-Tools)
         run: |
-          if [ -d tools/release ]; then
-            pip install -r tools/release/requirements.txt
-            python3 -m unittest discover -s tools/release -p 'test_*.py' -v
-          else
-            echo "tools/release fehlt, übersprungen."
-          fi
+          pip install -r tools/release/requirements.txt
+          python3 -m unittest discover -s tools/release -p 'test_*.py' -v
+          python3 -m unittest discover -s tools/ci -p 'test_*.py' -v
 
-  reuse:
+  hygiene:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ env.PYTHON_VERSION }}
       - run: pip install "reuse>=6,<7"
       - name: Lizenzangaben prüfen (REUSE)
         run: reuse lint
-
-  links:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - name: Relative Links in Markdown prüfen
         run: python3 tools/ci/check_links.py
+      - name: Workflows prüfen (actionlint)
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
+
+  # Ein einziger Pflicht-Check für den Branch-Schutz: grün, wenn alle nötigen Jobs grün sind
+  # (übersprungene Jobs zählen als ok, wenn ihr Bereich nicht geändert wurde).
+  ci-ok:
+    if: always()
+    needs: [changes, firmware, app, python, hygiene]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ergebnis aller Jobs prüfen
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json, sys
+          needs = json.load(sys.stdin)
+          bad = {k: v["result"] for k, v in needs.items() if v["result"] not in ("success", "skipped")}
+          for k, v in needs.items():
+              print(f"{k}: {v[\"result\"]}")
+          sys.exit(f"Fehlgeschlagen: {bad}" if bad else 0)
+          '
