@@ -103,6 +103,7 @@ jobs:
       - name: Release-Tools testen
         run: |
           if [ -d tools/release ]; then
+            pip install -r tools/release/requirements.txt
             python3 -m unittest discover -s tools/release -p 'test_*.py' -v
           else
             echo "tools/release fehlt, übersprungen."
