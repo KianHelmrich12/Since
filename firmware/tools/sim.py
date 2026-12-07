@@ -10,6 +10,7 @@
 # Weitere Optionen werden an das Emulator-Programm durchgereicht, z. B.
 #   --press 2026-03-11T10:00=key2   (Taste 3: Layout wechseln; key1 = neu zeichnen)
 #   --sleep-ua 35 --draw-ms 4500 --draw-ma 35 --capacity-mah 2000 --frames 20
+#   --partial-ms 1200 --partial-ma 35   (Teil-Refresh)   --no-partial   (nur Voll-Refreshes)
 # Die Energie-Parameter sind Annahmen, bis docs/power.md echte Messwerte hat.
 import argparse
 import glob
@@ -64,19 +65,23 @@ def main():
 
     if not args.quiet:
         print("Zeitpunkt (lokal)    Akku     Stufe     Neu gezeichnet  Grund")
+        refresh_label = {"full": "ja (voll)", "partial": "ja (Teil)"}
         shown = timeline if len(timeline) <= 60 else timeline[:40] + [None] + timeline[-10:]
         for t in shown:
             if t is None:
                 print("  … (%d Zyklen ausgelassen) …" % (len(timeline) - 50))
                 continue
-            _, local, mv, lvl, draw, reason = t
-            print("%-20s %4d mV  %-9s %-15s %s" % (local, int(mv), LEVEL[lvl], "ja" if draw == "1" else "–", reason))
+            _, local, mv, lvl, draw, reason, refresh = t
+            shown = refresh_label.get(refresh, "ja") if draw == "1" else "–"
+            print("%-20s %4d mV  %-9s %-15s %s" % (local, int(mv), LEVEL[lvl], shown, reason))
         print()
 
     labels = [
         ("days", "Simulierte Tage"), ("wakes", "Weckzyklen"), ("draws", "Neuzeichnungen"),
+        ("full_refreshes", "  davon Voll-Refresh"), ("partial_refreshes", "  davon Teil-Refresh"),
         ("wakes_per_day", "Weckzyklen pro Tag"), ("mah_per_day", "Verbrauch mAh/Tag"),
         ("sleep_mah_per_day", "  davon Schlaf"), ("active_mah_per_day", "  davon aktiv"),
+        ("full_mah_per_day", "    Voll-Refresh"), ("partial_mah_per_day", "    Teil-Refresh"),
         ("selfdischarge_mah_per_day", "  davon Selbstentladung"),
         ("battery_percent_end", "Akku am Ende %"), ("empty_after_days", "„Bitte laden“ nach Tagen"),
         ("estimated_runtime_days", "Hochgerechnete Laufzeit (Tage)"),
@@ -96,7 +101,7 @@ def main():
             images[0].save(os.path.join(args.out, "frames.gif"), save_all=True,
                            append_images=images[1:], duration=1200, loop=0)
         with open(os.path.join(args.out, "timeline.tsv"), "w", encoding="utf-8") as f:
-            f.write("utc\tlocal\tbattery_mv\tlevel\tdraw\treason\n")
+            f.write("utc\tlocal\tbattery_mv\tlevel\tdraw\treason\trefresh\n")
             for t in timeline:
                 f.write("\t".join(t) + "\n")
         print("\n%d Bilder und timeline.tsv in %s" % (len(images), args.out))
