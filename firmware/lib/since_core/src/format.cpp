@@ -1,31 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "format_de.h"
+#include "format.h"
 
 #include <cstdio>
 
 namespace since {
 
-const char* unitName(Unit u, int64_t value, GrammarCase gc) {
-  const bool one = value == 1 || value == -1;
-  const bool dat = gc == GrammarCase::kDative;
-  switch (u) {
-    case Unit::kYear:
-      return one ? "Jahr" : (dat ? "Jahren" : "Jahre");
-    case Unit::kMonth:
-      return one ? "Monat" : (dat ? "Monaten" : "Monate");
-    case Unit::kWeek:
-      return one ? "Woche" : "Wochen";
-    case Unit::kDay:
-      return one ? "Tag" : (dat ? "Tagen" : "Tage");
-    case Unit::kHour:
-      return one ? "Stunde" : "Stunden";
-    case Unit::kMinute:
-    default:
-      return one ? "Minute" : "Minuten";
-  }
+const char* unitName(Unit u, int64_t value, GrammarCase gc, const Locale& loc) {
+  int idx = static_cast<int>(u);
+  if (idx < 0 || idx >= kUnitCount) idx = static_cast<int>(Unit::kMinute);
+  const UnitWords& w = loc.units[idx];
+  if (value == 1 || value == -1) return w.one;
+  return gc == GrammarCase::kDative ? w.otherDative : w.other;
 }
 
-std::string formatThousands(int64_t value) {
+std::string formatThousands(int64_t value, const Locale& loc) {
   const bool neg = value < 0;
   uint64_t v = neg ? static_cast<uint64_t>(-(value + 1)) + 1 : static_cast<uint64_t>(value);
   std::string digits = std::to_string(v);
@@ -34,16 +22,36 @@ std::string formatThousands(int64_t value) {
   for (size_t i = 0; i < n; ++i) {
     out += digits[i];
     const size_t left = n - i - 1;
-    if (left > 0 && left % 3 == 0) out += '.';
+    if (left > 0 && left % 3 == 0) out += loc.thousandsSeparator;
   }
   return neg ? "-" + out : out;
 }
 
-std::string formatQuantity(int64_t value, Unit u, GrammarCase gc) {
-  return formatThousands(value) + " " + unitName(u, value, gc);
+std::string formatOrdinal(int64_t value, const Locale& loc) {
+  const std::string n = std::to_string(value);
+  if (loc.language != Language::kEn) return n + ".";
+  const uint64_t a = value < 0 ? static_cast<uint64_t>(-(value + 1)) + 1
+                               : static_cast<uint64_t>(value);
+  const uint64_t lastTwo = a % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return n + "th";
+  switch (a % 10) {
+    case 1:
+      return n + "st";
+    case 2:
+      return n + "nd";
+    case 3:
+      return n + "rd";
+    default:
+      return n + "th";
+  }
+}
+
+std::string formatQuantity(int64_t value, Unit u, GrammarCase gc, const Locale& loc) {
+  return formatThousands(value, loc) + " " + unitName(u, value, gc, loc);
 }
 
 std::string formatElapsed(const Elapsed& e, const FormatOptions& opt) {
+  const Locale& loc = opt.locale != nullptr ? *opt.locale : localeDe();
   struct Part {
     bool enabled;
     int64_t value;
@@ -76,25 +84,31 @@ std::string formatElapsed(const Elapsed& e, const FormatOptions& opt) {
     lastEnabled = i;
     if (values[i] == 0 || count >= opt.maxParts) continue;
     if (count > 0) out += opt.separator;
-    out += formatQuantity(values[i], parts[i].unit, opt.grammarCase);
+    out += formatQuantity(values[i], parts[i].unit, opt.grammarCase, loc);
     ++count;
   }
   if (count == 0 && lastEnabled >= 0) {
-    out = formatQuantity(0, parts[lastEnabled].unit, opt.grammarCase);
+    out = formatQuantity(0, parts[lastEnabled].unit, opt.grammarCase, loc);
   }
   return out;
 }
 
-std::string formatDate(const Date& d) {
+std::string formatDate(const Date& d, const Locale& loc) {
+  if (loc.dateStyle == DateStyle::kMonthName && loc.monthNames != nullptr && d.month >= 1 &&
+      d.month <= 12) {
+    char year[16];
+    std::snprintf(year, sizeof year, "%04d", d.year);
+    return std::to_string(d.day) + " " + loc.monthNames[d.month - 1] + " " + year;
+  }
   char buf[16];
   std::snprintf(buf, sizeof buf, "%02d.%02d.%04d", d.day, d.month, d.year);
   return buf;
 }
 
-std::string formatDateTime(const DateTime& dt) {
+std::string formatDateTime(const DateTime& dt, const Locale& loc) {
   char buf[8];
   std::snprintf(buf, sizeof buf, "%02d:%02d", dt.hour, dt.minute);
-  return formatDate(dt.date()) + ", " + buf;
+  return formatDate(dt.date(), loc) + loc.dateTimeSeparator + buf;
 }
 
 }  // namespace since
