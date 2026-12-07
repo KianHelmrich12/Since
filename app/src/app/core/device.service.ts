@@ -95,6 +95,17 @@ export class DeviceService {
     return r.epoch;
   }
 
+  /**
+   * Startet updateCheck bzw. updateStart. Beide kehren sofort zurück und liefern den Status;
+   * den weiteren Fortschritt liest loadStatus().
+   */
+  async requestUpdate(op: 'updateCheck' | 'updateStart'): Promise<DeviceStatus> {
+    const s = await this.transport.request(op);
+    this.status.set(s);
+    this.statusAt.set(Date.now());
+    return s;
+  }
+
   async redraw(): Promise<void> {
     await this.transport.request('redraw');
   }
