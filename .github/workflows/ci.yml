@@ -4,6 +4,15 @@ on:
   push:
   pull_request:
 
+# Nur lesender Zugriff; kein Job braucht Schreibrechte am Repo.
+permissions:
+  contents: read
+
+# Ein neuer Push auf denselben Branch/PR bricht den laufenden Lauf ab.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   firmware:
     runs-on: ubuntu-latest
@@ -11,16 +20,18 @@ jobs:
       run:
         working-directory: firmware
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.platformio
             firmware/.pio/libdeps
-          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
       - run: pip install platformio
       - name: Host-Tests (since_core)
         run: pio test -e native
@@ -32,7 +43,7 @@ jobs:
         run: |
           pip install pillow
           python3 tools/emulator_check.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: |
@@ -46,8 +57,8 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -59,20 +70,61 @@ jobs:
         run: npx ng test --watch=false
       - name: Build
         run: npx ng build
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
       # Cacht Gradle-Abhängigkeiten zwischen Läufen; ohne Cache lädt jeder Lauf alles neu
       # von Maven Central (führte zu 429 Too Many Requests).
-      - uses: gradle/actions/setup-gradle@v4
+      # cache-provider "basic": quelloffene Umsetzung auf Basis des GitHub-Actions-Caches
+      # (der Default "enhanced" ist ein kommerzieller Dienst).
+      - uses: gradle/actions/setup-gradle@v6
         with:
+          cache-provider: basic
           cache-read-only: false
       - name: Debug-APK bauen
         run: |
           npx cap sync android
           cd android && ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: since-app-debug-apk
           path: app/android/app/build/outputs/apk/debug/*.apk
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Syntax der Python-Tools prüfen
+        run: python3 -m py_compile firmware/tools/*.py tools/ci/*.py
+      - name: Release-Tools testen
+        run: |
+          if [ -d tools/release ]; then
+            python3 -m unittest discover -s tools/release -p 'test_*.py' -v
+          else
+            echo "tools/release fehlt, übersprungen."
+          fi
+
+  reuse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "reuse>=6,<7"
+      - name: Lizenzangaben prüfen (REUSE)
+        run: reuse lint
+
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Relative Links in Markdown prüfen
+        run: python3 tools/ci/check_links.py
