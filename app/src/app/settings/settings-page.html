@@ -199,6 +199,24 @@
     </div>
   </z-panel>
 
+  <z-panel title="Firmware-Updates" [headingLevel]="2" [busy]="loading()">
+    <div class="z-stack">
+      <z-checkbox [formField]="formular.autoUpdate" ariaDescribedby="auto-update-hinweis">
+        Updates automatisch installieren
+      </z-checkbox>
+      <span id="auto-update-hinweis" class="z-muted app-note">
+        Das Gerät sucht einmal pro Woche über das WLAN aus „WLAN und Zeit“ nach neuer Firmware und
+        installiert sie bei mindestens 40&nbsp;% Akku. Ohne WLAN gibt es keine automatischen
+        Updates. Von Hand startest du sie unter „Status“.
+      </span>
+      @if (model().autoUpdate && model().ssid.trim() === '') {
+        <z-alert status="warning" icon="wifi_off" title="Für automatische Updates fehlt ein WLAN.">
+          Trage oben unter „WLAN und Zeit“ ein WLAN ein, sonst sucht das Gerät nie nach Updates.
+        </z-alert>
+      }
+    </div>
+  </z-panel>
+
   <div class="z-cluster">
     <button zBtn="primary" type="submit" [loading]="saving()" [disabled]="loading()">
       Speichern

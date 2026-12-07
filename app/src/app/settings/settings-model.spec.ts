@@ -63,4 +63,28 @@ describe('settings model', () => {
     expect(issueMessage({ field: 'ntp', code: 'requires_wifi' })).toContain('SSID');
     expect(issueMessage({ field: 'wifi.password', code: 'length' })).toContain('8 bis 63');
   });
+
+  it('maps autoUpdate between API, form and patch', () => {
+    expect(emptyForm().autoUpdate).toBe(true);
+    const api = toJson(full(), false);
+    expect(fromApi({ ...api, autoUpdate: false }).autoUpdate).toBe(false);
+    expect(fromApi({ ...api, autoUpdate: true }).autoUpdate).toBe(true);
+    // Firmware vor Schema v2 schickt kein autoUpdate: wie die Migration v1 → v2 an
+    const { autoUpdate: _weg, ...v1 } = api;
+    expect(fromApi(v1 as typeof api).autoUpdate).toBe(true);
+
+    const form = fromApi(api);
+    form.autoUpdate = false;
+    const patch = toPatch(form);
+    expect(patch.autoUpdate).toBe(false);
+    expect(patch.schemaVersion).toBe(2);
+    const r = applyJson(patch, full());
+    expect(r.status).toBe('ok');
+    expect(r.config!.autoUpdate).toBe(false);
+    expect(formKeyFor('autoUpdate', form)).toBe('autoUpdate');
+    // autoUpdate ohne WLAN ist erlaubt; die Seite weist nur darauf hin.
+    const ohneWlan = emptyForm();
+    ohneWlan.autoUpdate = true;
+    expect(validateForm(ohneWlan)).toEqual([]);
+  });
 });
