@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Deutsche Texte für Validierungs- und Fehlercodes aus docs/ble-protocol.md.
+// Deutsche Texte für Validierungs- und Fehlercodes aus docs/ble-protocol.md und
+// docs/update-protocol.md.
 
 import {
   MAX_INTERVAL_MINUTES,
@@ -12,7 +13,7 @@ import {
   MIN_PASSWORD_BYTES,
   ValidationIssue,
 } from './config/config';
-import { DeviceError } from './protocol/protocol';
+import { DeviceError, UpdateErrorCode, UpdateState } from './protocol/protocol';
 
 const ISSUE_TEXT: Record<string, string> = {
   'name:too_long': `Der Name hat mehr als ${MAX_NAME_CHARS} Zeichen. Kürze ihn.`,
@@ -56,6 +57,32 @@ export function issueMessage(issue: ValidationIssue): string {
   );
 }
 
+/** Fehler von updateCheck/updateStart und aus `status.update.error`. */
+export const UPDATE_ERROR_TEXT: Record<UpdateErrorCode, string> = {
+  no_wifi:
+    'Das Gerät hat kein WLAN. Trage unter „Einstellungen“ ein WLAN ein und prüfe, ob es in Reichweite ist.',
+  network:
+    'Der Download ist fehlgeschlagen. Prüfe die Internetverbindung des WLANs und versuche es erneut.',
+  bad_manifest:
+    'Die Update-Beschreibung ist unvollständig oder beschädigt. Versuche es später erneut.',
+  bad_signature:
+    'Die Signatur des Updates ist ungültig. Das Gerät hat es abgelehnt und läuft unverändert weiter.',
+  wrong_product: 'Das Update gehört zu einem anderen Gerät und wurde abgelehnt.',
+  too_old:
+    'Die Firmware ist zu alt für ein Update über WLAN. Aktualisiere das Gerät einmal per USB-Kabel mit dem Web-Flasher.',
+  up_to_date: 'Die Firmware ist schon aktuell. Es gibt nichts zu installieren.',
+  hash_mismatch:
+    'Die heruntergeladene Datei ist beschädigt (Prüfsumme falsch). Das Gerät läuft unverändert weiter. Versuche es erneut.',
+  size_mismatch:
+    'Die heruntergeladene Datei hat die falsche Größe. Das Gerät läuft unverändert weiter. Versuche es erneut.',
+  flash_error:
+    'Das Gerät konnte das Update nicht speichern. Es läuft mit der bisherigen Firmware weiter. Versuche es erneut oder aktualisiere per USB-Kabel.',
+  low_battery:
+    'Der Akku ist zu schwach für ein Update. Lade das Gerät auf mindestens 40 % oder schließe USB an.',
+  busy: 'Es läuft bereits ein Update. Warte, bis es fertig ist.',
+  unsupported: 'Dieses Gerät unterstützt keine Updates.',
+};
+
 const ERROR_TEXT: Record<string, string> = {
   bad_request:
     'Das Gerät hat die Anfrage nicht verstanden. Bring App und Firmware auf denselben Stand.',
@@ -74,7 +101,41 @@ const ERROR_TEXT: Record<string, string> = {
   bad_response: 'Das Gerät hat eine unerwartete Antwort geschickt. Versuche es erneut.',
   ble_unavailable:
     'Bluetooth ist nicht verfügbar. Schalte Bluetooth ein und erlaube der App den Zugriff auf Geräte in der Nähe.',
+  ...UPDATE_ERROR_TEXT,
 };
+
+/** Text zu einem Update-Fehlercode; unbekannte Codes werden genannt. */
+export function updateErrorMessage(code: string): string {
+  return (
+    (UPDATE_ERROR_TEXT as Record<string, string>)[code] ??
+    `Das Update ist fehlgeschlagen (${code || 'unbekannter Fehler'}).`
+  );
+}
+
+/** Zustand eines Updates in Worten, für Badge und Fortschrittszeile. */
+export const UPDATE_STATE_TEXT: Record<UpdateState, string> = {
+  idle: 'Bereit',
+  checking: 'Sucht nach Updates',
+  downloading: 'Lädt herunter',
+  verifying: 'Prüft',
+  installing: 'Installiert',
+  done: 'Installiert, startet neu',
+  failed: 'Fehlgeschlagen',
+};
+
+/** Grund des letzten Neustarts (`diag.resetReason`) in Worten. */
+export function resetReasonText(reason: string): string {
+  const text: Record<string, string> = {
+    poweron: 'Einschalten',
+    deepsleep: 'Aufwachen aus dem Deep Sleep',
+    brownout: 'Unterspannung (Akku zu schwach)',
+    panic: 'Absturz',
+    watchdog: 'Watchdog',
+    software: 'Neustart durch die Firmware',
+    other: 'anderer Grund',
+  };
+  return text[reason] ?? (reason || 'unbekannt');
+}
 
 export function errorMessage(err: unknown): string {
   if (err instanceof DeviceError) {
