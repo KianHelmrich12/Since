@@ -19,7 +19,20 @@ updates:
       include: scope
     open-pull-requests-limit: 10
     groups:
+      # Pakete, die nur gemeinsam funktionieren, kommen in einem PR (auch Major-Updates).
+      capacitor:
+        patterns: ["@capacitor/*", "@capacitor-community/*"]
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular", "zone.js", "rxjs"]
       app-minor-patch:
         update-types:
           - minor
           - patch
+    ignore:
+      # TypeScript folgt der Angular-Version (Angular gibt den unterstützten Bereich vor);
+      # Major-Sprünge kommen mit dem Angular-Update.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # @types/node folgt der genutzten Node-LTS, nicht der neuesten Node-Version.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
