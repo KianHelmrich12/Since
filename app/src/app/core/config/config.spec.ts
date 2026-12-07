@@ -67,6 +67,10 @@ describe('shared fixtures (contract)', () => {
     expect(status('bad_tz.json')).toBe('invalid');
     expect(status('ntp_without_wifi.json')).toBe('invalid');
     expect(status('short_password.json')).toBe('invalid');
+    expect(status('bad_language.json')).toBe('invalid');
+    expect(applyJson(readFixture('invalid', 'bad_language.json'), defaultConfig()).issues).toEqual([
+      { field: 'language', code: 'invalid' },
+    ]);
   });
 });
 
@@ -80,6 +84,7 @@ describe('config', () => {
     expect(c.updateMode).toBe('auto');
     expect(c.ntp).toBe(false);
     expect(c.portalSecure).toBe(true);
+    expect(c.language).toBe('de');
   });
 
   it('reads the values of full.json', () => {
@@ -91,6 +96,7 @@ describe('config', () => {
     expect(c.wifiPassword).toBe('geheim123');
     expect(c.ntp).toBe(true);
     expect(c.portalSecure).toBe(false);
+    expect(c.language).toBe('en');
   });
 
   it('API JSON hides the password and writing it back keeps it', () => {
@@ -117,7 +123,7 @@ describe('config', () => {
     expect(applyJson('{', c).status).toBe('invalid_json');
     expect(applyJson('{"name":1}', c).status).toBe('wrong_type');
     expect(applyJson('{"schemaVersion":"1"}', c).status).toBe('wrong_type');
-    expect(applyJson('{"schemaVersion":3}', c).status).toBe('unsupported_version');
+    expect(applyJson('{"schemaVersion":4}', c).status).toBe('unsupported_version');
     expect(applyJson('{"schemaVersion":0}', c).status).toBe('unsupported_version');
     expect(applyJson('{"layout":"riesig"}', c).status).toBe('invalid');
     expect(applyJson('{"update":{"mode":"oft"}}', c).status).toBe('invalid');
@@ -243,5 +249,62 @@ describe('config', () => {
     expect(r.config!.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
     const off = applyJson('{"schemaVersion":2,"autoUpdate":false}', defaultConfig());
     expect(off.config!.autoUpdate).toBe(false);
+  });
+
+  it('migrates v1 documents through v2 to v3', () => {
+    const start = { ...defaultConfig(), autoUpdate: false, language: 'en' as const };
+    const r = applyJson(readFixture('valid', 'legacy_v1.json'), start);
+    expect(r.status).toBe('ok');
+    expect(r.config!.autoUpdate).toBe(true);
+    expect(r.config!.language).toBe('de');
+    expect(toJson(r.config!, false).schemaVersion).toBe(3);
+  });
+
+  it('migrates v2 documents and sets the language to German', () => {
+    const start = { ...defaultConfig(), language: 'en' as const };
+    const r = applyJson(readFixture('valid', 'legacy_v2.json'), start);
+    expect(r.status).toBe('ok');
+    expect(r.config!.language).toBe('de');
+    expect(r.config!.autoUpdate).toBe(false);
+    expect(r.config!.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
+    expect(applyJson('{"schemaVersion":2,"language":"en"}', start).config!.language).toBe('en');
+    expect(applyJson('{"schemaVersion":2}', start).config!.language).toBe('de');
+  });
+
+  it('reads, keeps and validates the language', () => {
+    let c = applyOk('{"language":"en"}');
+    expect(c.language).toBe('en');
+    expect(toJson(c, false).language).toBe('en');
+    // Teilupdate ohne Sprache lässt sie unverändert (auch mit schemaVersion 3)
+    c = applyOk('{"name":"Ben"}', c);
+    expect(c.language).toBe('en');
+    c = applyOk('{"schemaVersion":3,"name":"Ben"}', c);
+    expect(c.language).toBe('en');
+    for (const bad of ['"fr"', '"EN"', '""']) {
+      const r = applyJson(`{"language":${bad}}`, c);
+      expect(r.status).toBe('invalid');
+      expect(r.issues).toEqual([{ field: 'language', code: 'invalid' }]);
+    }
+    const r = applyJson('{"language":1}', c);
+    expect(r.status).toBe('wrong_type');
+    expect(hasIssue(r, 'language', 'wrong_type')).toBe(true);
+  });
+
+  it('serializes the fields in the same order as the firmware', () => {
+    expect(Object.keys(toJson(defaultConfig(), true))).toEqual([
+      'schemaVersion',
+      'name',
+      'occasion',
+      'event',
+      'tz',
+      'layout',
+      'showTime',
+      'language',
+      'update',
+      'wifi',
+      'ntp',
+      'portalSecure',
+      'autoUpdate',
+    ]);
   });
 });

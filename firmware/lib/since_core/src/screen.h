@@ -47,6 +47,8 @@ struct ScreenModel {
   std::string line1;     // „seit 12.03.2023, 08:15“
   std::string line2;     // Gesamttage/-wochen
   std::string banner;    // Meilenstein-Text
+  std::string hint;      // Setup: Schritt 1 („1. QR-Code scannen oder“)
+  std::string footer;    // Setup: Hinweis auf das Zeitlimit
   std::string qr;        // QR-Payload (Setup)
   int batteryPercent = -1;  // -1 = kein Symbol
   bool batteryWarning = false;

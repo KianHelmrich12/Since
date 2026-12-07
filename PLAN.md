@@ -113,4 +113,7 @@ Werden erfragt, sobald sie relevant werden.
 - [x] Display: 7,5″ (Firmware); Gehäuse parametrisch auch für 4,2″
 - [x] Default-Intervall: „auto“ – nur neu zeichnen, wenn sich der Text ändert (Tagesgrenze, Mitternacht, mit Stundenanzeige stündlich); festes Intervall 10–1440 min wählbar
 - [x] App: Capacitor-Android-App, BLE zusätzlich zum Portal, Code in `app/`, Umsetzung nach Phase 6
+- [x] Display-Sprache Deutsch/Englisch (Config v3)
+- [x] Teil-Refresh mit Ghosting-Schutz (**MANUELL PRÜFEN**: docs/abnahme.md, „Teil-Refresh“)
+- [x] Temperaturschutz über die DS3231 (**MANUELL PRÜFEN**: docs/abnahme.md, „Temperatur“)
 - [ ] v2-Ideen (nicht Teil von v1.0): mehrere Ereignisse (Geschwister), Farb-E-Paper, Home-Assistant-Anbindung

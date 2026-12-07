@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Virtuelles since-Gerät für den Host. Bildet den Ablauf von src/main.cpp nach und nutzt
 // dieselbe Logik (since::runCycle, since::callApi, since::handleRpc) und dasselbe Rendering
-// (src/render.cpp) wie die Firmware. Simuliert werden RTC (DS3231), Akku, NVS, Tasten,
-// Setup-Modus, optional ein erfolgreicher NTP-Sync sowie Abstürze und zwei OTA-Partitionen für
-// den Boot-Wächter (since::onBoot/onCycleCompleted wie src/boot_guard.cpp). Echte Updates kann
+// (src/render.cpp) wie die Firmware, inklusive Teil-Refresh (since::decideRefresh): Ein
+// Teil-Refresh übernimmt nur das Fenster ins Panelbild, so fallen zu kleine Fenster als
+// stehengebliebene Pixel auf (geprüft, gezählt und im Protokoll gemeldet).
+// Simuliert werden RTC (DS3231, inkl. Temperatursensor), Akku, NVS, Tasten, Setup-Modus,
+// optional ein erfolgreicher NTP-Sync sowie Abstürze und zwei OTA-Partitionen für den
+// Boot-Wächter (since::onBoot/onCycleCompleted wie src/boot_guard.cpp). Echte Updates kann
 // der Emulator nicht (checkUpdate/startUpdate bleiben "unsupported").
 //
 // C-Schnittstelle für tools/emulator.py (ctypes). Rückgaben sind JSON-Strings, gültig bis
@@ -13,6 +16,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <random>
 #include <sstream>
@@ -34,6 +38,7 @@ struct World {
   Epoch realUtc = 0;   // wahre Zeit der simulierten Welt
   int batteryMv = 4000;
   bool internet = false;  // WLAN mit Internet erreichbar (NTP)
+  Temperature temperature{true, 20.0f};  // DS3231-Sensor (Umgebung im Gehäuse)
 };
 
 struct Rtc {
@@ -83,10 +88,21 @@ int g_crashesLeft = 0;  // simulierte Absturzschleife: so viele Starts stürzen 
 // RTC-Slow-Memory (überlebt Deep Sleep, nicht Stromverlust)
 uint32_t g_lastFingerprint = 0;
 BatteryLevel g_level = BatteryLevel::kOk;
+bool g_temperatureBlocked = false;
 Epoch g_nextWake = 0;
 bool g_drawnOnce = false;
+RefreshState g_refresh;  // Teil-Refresh: Panelzustand wie g_refreshBlob in main.cpp
 
-GFXcanvas1 g_canvas(render::kWidth, render::kHeight);
+// Teil-Refresh-Statistik (nur Emulator)
+struct RefreshStats {
+  long fulls = 0, partials = 0, mismatches = 0;
+  bool lastValid = false;
+  RefreshDecision last;
+};
+RefreshStats g_stats;
+
+GFXcanvas1 g_canvas(render::kWidth, render::kHeight);   // Panel
+GFXcanvas1 g_scratch(render::kWidth, render::kHeight);  // neues Bild vor dem Refresh
 std::mt19937 g_rng(0x51CE);
 std::string g_out;
 std::string g_log;
@@ -161,6 +177,8 @@ class EmuHooks : public DeviceHooks {
     s.nowUtc = rtcNow();
     s.lastSync = g_nvs.lastSync;
     s.diag = g_diag;
+    s.temperatureKnown = g_world.temperature.known;
+    s.temperatureC = g_world.temperature.celsius;
     const Epoch idle = g_world.realUtc - g_setup.lastActivity;
     s.setupRemainingS = g_setup.active && idle < kSetupTimeoutS ? static_cast<int>(kSetupTimeoutS - idle) : 0;
     return s;
@@ -191,7 +209,24 @@ const char* result(bool drawn, const ScreenModel* m) {
   d["rtcUtc"] = rtcNow();
   d["rtcLostPower"] = g_rtc.lostPower;
   d["level"] = static_cast<int>(g_level);
+  d["temperatureBlocked"] = g_temperatureBlocked;
   if (m != nullptr) modelJson(d["screen"].to<JsonObject>(), *m);
+  if (drawn && g_stats.lastValid) {
+    JsonObject rf = d["refresh"].to<JsonObject>();
+    const RefreshDecision& rd = g_stats.last;
+    rf["mode"] = rd.mode == RefreshMode::kFull ? "full" : "partial";
+    rf["reason"] = refreshReasonName(rd.reason);
+    JsonArray w = rf["rect"].to<JsonArray>();
+    w.add(rd.window.x);
+    w.add(rd.window.y);
+    w.add(rd.window.w);
+    w.add(rd.window.h);
+    rf["partialsSinceFull"] = g_refresh.partialsSinceFull;
+  }
+  JsonObject st = d["refreshStats"].to<JsonObject>();
+  st["fulls"] = g_stats.fulls;
+  st["partials"] = g_stats.partials;
+  st["mismatches"] = g_stats.mismatches;
   d["log"] = g_log;
   g_log.clear();
   g_out.clear();
@@ -199,10 +234,49 @@ const char* result(bool drawn, const ScreenModel* m) {
   return g_out.c_str();
 }
 
-void draw(const ScreenModel& m) {
-  render::draw(g_canvas, m);
+// Zeichnet wie display::show(): FULL ersetzt das ganze Panelbild, PARTIAL nur das Fenster.
+// Danach muss das Panel exakt dem neuen Bild entsprechen, sonst war das Fenster zu klein.
+void draw(const ScreenModel& m, const RefreshDecision& d) {
+  render::draw(g_scratch, m);
+  const int stride = (render::kWidth + 7) / 8;
+  if (d.mode == RefreshMode::kPartial && !d.window.empty()) {
+    const Rect w = alignToController(d.window);
+    for (int y = w.y; y < w.y + w.h; ++y) {
+      std::memcpy(g_canvas.getBuffer() + y * stride + w.x / 8,
+                  g_scratch.getBuffer() + y * stride + w.x / 8, w.w / 8);
+    }
+    ++g_stats.partials;
+  } else {
+    std::memcpy(g_canvas.getBuffer(), g_scratch.getBuffer(), stride * render::kHeight);
+    ++g_stats.fulls;
+  }
+  g_stats.last = d;
+  g_stats.lastValid = true;
+  long stale = 0;
+  for (int i = 0; i < stride * render::kHeight; ++i) {
+    stale += __builtin_popcount(static_cast<unsigned>(g_canvas.getBuffer()[i] ^ g_scratch.getBuffer()[i]));
+  }
+  if (stale > 0) {
+    ++g_stats.mismatches;
+    log("FEHLER Teil-Refresh: " + std::to_string(stale) + " Pixel außerhalb des Fensters veraltet");
+  }
   g_drawnOnce = true;
-  log("Display neu gezeichnet (" + m.title + ")");
+  const Rect& w = d.window;
+  log("Display neu gezeichnet (" + m.title + ", " +
+      (d.mode == RefreshMode::kFull
+           ? std::string("voll: ") + refreshReasonName(d.reason)
+           : "Teil-Refresh " + std::to_string(w.x) + "," + std::to_string(w.y) + " " +
+                 std::to_string(w.w) + "×" + std::to_string(w.h) + ", " +
+                 std::to_string(g_refresh.partialsSinceFull) + " seit voll") +
+      ")");
+}
+
+// Setup-Screen wie runSetup(): immer voll, danach ist der Zustand ungültig (main.cpp)
+void drawFull(const ScreenModel& m) {
+  RefreshDecision d;
+  d.reason = RefreshReason::kSpecialScreen;
+  g_refresh = RefreshState();
+  draw(m, d);
 }
 
 // Ein Start der Firmware bis vor den Zyklus, wie bootGuardOnStart(). Rückgabe true, wenn der
@@ -254,6 +328,8 @@ bool bootGuard(ResetReason reason) {
                                           : "Absturz (Panic), Neustart");
       g_lastFingerprint = 0;  // RTC_DATA_ATTR wird nach Panic neu initialisiert
       g_level = BatteryLevel::kOk;
+      g_temperatureBlocked = false;
+      g_refresh = RefreshState();
       reason = ResetReason::kPanic;
       continue;
     }
@@ -285,7 +361,7 @@ const char* enterSetup() {
   in.setup.password = g_setup.password;
   in.setup.passkey = g_setup.passkey;
   const ScreenModel m = buildScreen(in);
-  draw(m);
+  drawFull(m);
   g_lastFingerprint = 0;
   log("Setup-Modus: Hotspot " + g_setup.ssid + " + BLE aktiv");
   return result(true, &m);
@@ -296,7 +372,8 @@ const char* cycle(bool force, bool brownout) {
   Config cfg = loadConfig();
   bool lost = g_rtc.lostPower;
   Epoch now = rtcNow();
-  const bool critical = batteryLevel(g_world.batteryMv, g_level) == BatteryLevel::kCritical || brownout;
+  const int levelMv = batteryCompensatedMv(g_world.batteryMv, g_world.temperature);
+  const bool critical = batteryLevel(levelMv, g_level) == BatteryLevel::kCritical || brownout;
   if (!critical && isSyncDue(cfg, now, g_nvs.lastSync, g_nvs.lastTry, lost)) {
     if (g_world.internet) {
       g_rtc.offset = 0;
@@ -320,11 +397,22 @@ const char* cycle(bool force, bool brownout) {
   ci.brownout = brownout;
   ci.forceRedraw = force || !g_drawnOnce;
   ci.lastFingerprint = g_lastFingerprint;
+  ci.temperature = g_world.temperature;
+  ci.temperatureBlocked = g_temperatureBlocked;
+  ci.refresh = g_refresh;  // Teil-Refresh wie main.cpp
+  ci.layout = render::layout;
   const CycleResult r = runCycle(ci);
   g_level = r.level;
   g_lastFingerprint = r.fingerprint;
-  if (r.draw) draw(r.model);
-  else log("Text unverändert, kein Neuzeichnen");
+  g_temperatureBlocked = r.temperatureBlocked;
+  if (r.draw) {
+    g_refresh = r.refreshState;
+    draw(r.model, r.refresh);
+  } else if (r.temperatureBlocked) {
+    log("Temperatur außerhalb 0–50 °C: altes Bild bleibt, neuer Versuch in 1 h");
+  } else {
+    log("Text unverändert, kein Neuzeichnen");
+  }
   // Boot-Wächter wie bootGuardCycleCompleted() in main.cpp
   const CycleDecision cd = onCycleCompleted(g_boot, g_slots.image[g_slots.running], r.draw);
   if (cd.markValid) log("Boot-Wächter: neue Firmware bestätigt");
@@ -380,6 +468,12 @@ void emu_set_world(long long realUtc, int batteryMv, int internet) {
   g_world.internet = internet != 0;
 }
 
+// Temperatur am DS3231-Sensor; known = 0: RTC liefert keinen Messwert
+void emu_set_temperature(double celsius, int known) {
+  g_world.temperature.known = known != 0;
+  g_world.temperature.celsius = static_cast<float>(celsius);
+}
+
 // Knopfzelle raus: DS3231 verliert die Zeit und setzt OSF
 void emu_rtc_lose_power() {
   g_rtc.offset = kRtcResetEpoch - g_world.realUtc;
@@ -390,6 +484,8 @@ void emu_rtc_lose_power() {
 void emu_power_cycle() {
   g_lastFingerprint = 0;
   g_level = BatteryLevel::kOk;
+  g_temperatureBlocked = false;
+  g_refresh = RefreshState();
   g_setup = SetupSession();
 }
 
@@ -429,6 +525,8 @@ const char* emu_crash(int times) {
   g_setup = SetupSession();
   g_lastFingerprint = 0;
   g_level = BatteryLevel::kOk;
+  g_temperatureBlocked = false;
+  g_refresh = RefreshState();
   const bool run = bootGuard(ResetReason::kPanic);
   g_crashesLeft = 0;  // nach einer Pause läuft der nächste Start wieder normal
   if (!run) return result(false, nullptr);
@@ -450,6 +548,8 @@ const char* emu_install_image(int faulty) {
   g_setup = SetupSession();
   g_lastFingerprint = 0;
   g_level = BatteryLevel::kOk;
+  g_temperatureBlocked = false;
+  g_refresh = RefreshState();
   if (!bootGuard(ResetReason::kSoftware)) return result(false, nullptr);
   return cycle(true, false);
 }

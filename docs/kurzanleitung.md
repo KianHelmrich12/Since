@@ -19,7 +19,8 @@ deshalb lange (rechnerisch über ein Jahr). Internet ist nicht nötig.
 1. Taste **1** drücken. Das Display zeigt einen QR-Code, einen WLAN-Namen (`since-…`) und ein Passwort.
 2. Den QR-Code mit der Handykamera scannen (oder das WLAN von Hand wählen).
 3. Die Einstellungsseite öffnet sich von selbst. Falls nicht: im Browser `192.168.4.1` aufrufen.
-4. Name, Datum und Uhrzeit eintragen und **Speichern** tippen.
+4. Name, Datum und Uhrzeit eintragen und **Speichern** tippen. Unter **Sprache der Anzeige**
+   lässt sich das Display auf Englisch umstellen (die Einstellungsseite bleibt deutsch).
 5. Unter **Uhrzeit** einmal „Uhrzeit vom Handy übernehmen“ tippen.
 6. **Fertig** tippen. Nach ein paar Sekunden zeigt das Display die neue Anzeige.
 
@@ -32,5 +33,6 @@ Die Anzeige bleibt dabei stehen.
 
 ## Hinweise
 - Das Bild bleibt auch ohne Strom sichtbar. Ein ausgeschaltetes Gerät zeigt also weiter den letzten Stand.
-- Steht **„Uhrzeit einstellen“** auf dem Display, Taste 1 drücken und Schritt 5 wiederholen.
+- Steht **„Uhrzeit einstellen“** (englisch: **„Set the time“**) auf dem Display, Taste 1 drücken
+  und Schritt 5 wiederholen.
 - Nicht in direktes Sonnenlicht oder an feuchte Orte stellen.

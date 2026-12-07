@@ -20,7 +20,12 @@ void migrateV1toV2(JsonObject doc) {
   if (doc["autoUpdate"].isNull()) doc["autoUpdate"] = true;
 }
 
-const Migration kMigrations[] = {migrateV1toV2};
+// v2 → v3: Sprache der Anzeige eingeführt; bestehende Geräte bleiben deutsch.
+void migrateV2toV3(JsonObject doc) {
+  if (doc["language"].isNull()) doc["language"] = "de";
+}
+
+const Migration kMigrations[] = {migrateV1toV2, migrateV2toV3};
 constexpr int kMigrationCount = sizeof(kMigrations) / sizeof(kMigrations[0]);
 
 bool migrate(JsonObject doc, int fromVersion) {
@@ -46,6 +51,17 @@ bool parseUpdateMode(const char* s, UpdateMode* out) {
   else return false;
   return true;
 }
+
+}  // namespace
+
+bool parseLanguage(const char* s, Language* out) {
+  if (std::strcmp(s, "de") == 0) *out = Language::kDe;
+  else if (std::strcmp(s, "en") == 0) *out = Language::kEn;
+  else return false;
+  return true;
+}
+
+namespace {
 
 struct Reader {
   ConfigResult* result;
@@ -155,6 +171,8 @@ const char* updateModeName(UpdateMode m) {
   return m == UpdateMode::kInterval ? "interval" : "auto";
 }
 
+const char* languageName(Language l) { return l == Language::kEn ? "en" : "de"; }
+
 std::vector<ValidationIssue> validate(const Config& c) {
   std::vector<ValidationIssue> issues;
   const int nameLen = utf8Length(c.name);
@@ -240,6 +258,12 @@ ConfigResult applyJson(const std::string& json, Config* cfg) {
 
   r.boolean(root["showTime"], "showTime", &next.showTime);
 
+  JsonVariantConst language = root["language"];
+  if (!language.isNull()) {
+    if (!language.is<const char*>()) r.wrongType("language");
+    else if (!parseLanguage(language.as<const char*>(), &next.language)) r.invalid("language");
+  }
+
   JsonVariantConst update = root["update"];
   if (!update.isNull()) {
     if (!update.is<JsonObjectConst>()) {
@@ -298,6 +322,7 @@ std::string toJson(const Config& c, bool includeSecrets) {
   doc["tz"] = c.tz;
   doc["layout"] = layoutName(c.layout);
   doc["showTime"] = c.showTime;
+  doc["language"] = languageName(c.language);
   JsonObject update = doc["update"].to<JsonObject>();
   update["mode"] = updateModeName(c.updateMode);
   update["intervalMinutes"] = c.intervalMinutes;

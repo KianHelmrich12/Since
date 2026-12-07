@@ -6,6 +6,7 @@ import {
   CONFIG_SCHEMA_VERSION,
   Config,
   ConfigPatch,
+  Language,
   Layout,
   UpdateMode,
   ValidationIssue,
@@ -20,6 +21,17 @@ export interface TzPreset {
 }
 
 export const CUSTOM_TZ = 'custom';
+
+export interface LanguageOption {
+  value: Language;
+  label: string;
+}
+
+/** Sprache der Display-Texte; jede Option in ihrer eigenen Sprache. */
+export const LANGUAGES: readonly LanguageOption[] = [
+  { value: 'de', label: 'Deutsch' },
+  { value: 'en', label: 'English' },
+];
 
 export const TZ_PRESETS: readonly TzPreset[] = [
   { value: DEFAULT_TZ, label: 'Deutschland, Österreich, Schweiz' },
@@ -38,6 +50,7 @@ export interface SettingsForm {
   tzCustom: string;
   layout: Layout;
   showTime: boolean;
+  language: Language;
   updateMode: UpdateMode;
   intervalMinutes: number;
   ssid: string;
@@ -63,6 +76,7 @@ function toApi(c: Config): ApiConfig {
     tz: c.tz,
     layout: c.layout,
     showTime: c.showTime,
+    language: c.language,
     update: { mode: c.updateMode, intervalMinutes: c.intervalMinutes },
     wifi: { ssid: c.wifiSsid, passwordSet: false },
     ntp: c.ntp,
@@ -82,6 +96,7 @@ export function fromApi(api: ApiConfig): SettingsForm {
     tzCustom: api.tz,
     layout: api.layout,
     showTime: api.showTime,
+    language: api.language ?? 'de',
     updateMode: api.update.mode,
     intervalMinutes: api.update.intervalMinutes,
     ssid: api.wifi.ssid,
@@ -112,6 +127,7 @@ export function toPatch(f: SettingsForm): ConfigPatch {
     tz: selectedTz(f),
     layout: f.layout,
     showTime: f.showTime,
+    language: f.language,
     update,
     wifi,
     ntp: f.ntp,
@@ -135,6 +151,8 @@ export function formKeyFor(field: string, f: SettingsForm): FormKey | null {
       return 'layout';
     case 'showTime':
       return 'showTime';
+    case 'language':
+      return 'language';
     case 'update.mode':
       return 'updateMode';
     case 'update.intervalMinutes':

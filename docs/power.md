@@ -39,6 +39,41 @@ Den Verbrauch bestimmen also der Ruhestrom und die Selbstentladung, nicht das Di
 µA Ruhestrom kostet etwa 0,024 mAh/Tag. Mit `showTime` (stündlich) steigt der aktive Anteil auf
 etwa 1 mAh/Tag.
 
+### Teil-Refresh
+
+Seit dem Teil-Refresh (`since_core/refresh.h`, `src/display.cpp`) zeichnet das Gerät kleine
+Textänderungen nur im geänderten Bereich neu. Die Regeln (Ghosting-Schutz) stehen in
+`refresh.h`: voll beim Einschalten, nach Taste 2, bei Setup/„Bitte laden“, bei Wechsel der
+Bildschirmart, nach 12 Teil-Refreshes, wenn der letzte Voll-Refresh 23–24 h alt ist und bevorzugt
+im ersten Zeichnen nach 02:00. Ein zusätzlicher Refresh ohne Textänderung findet nie statt.
+
+| Annahme | Wert |
+|---|---|
+| Voll-Refresh | 4,5 s × 35 mA = 158 mAs (`--draw-ms`, `--draw-ma`, unverändert) |
+| Teil-Refresh | 1,2 s × 35 mA = 42 mAs (`--partial-ms`, `--partial-ma`) |
+| Teil-Refresh enthält | Panel-Init, altes Bild rendern und als alt + neu schreiben (2 × 48 KB SPI), neues Bild im Fenster schreiben, schnelle Wellenform |
+| Zustand (gezeigtes Modell, Zähler) | RTC-Slow-Memory (≤ 1 KB), kein Flash-Schreiben |
+| Ruhestrom | unverändert: das RTC-Slow-Memory ist für `RTC_DATA_ATTR` ohnehin versorgt |
+
+GxEPD2 1.6.9 nennt für dieses Panel (Treiber `GxEPD2_750_GDEY075T7`) als Wartezeiten 1,2 s für
+den Voll-Refresh (schnelle Wellenform, `useFastFullUpdate`) und 0,45 s für den Teil-Refresh.
+Die Tabelle rechnet bewusst vorsichtig mit 4,5 s bzw. 1,2 s, bis echte Messwerte unten stehen
+(**MANUELL PRÜFEN**, docs/abnahme.md „Teil-Refresh“).
+
+Ergebnis `python3 firmware/tools/sim.py --config … --until-empty --quiet`, 2000 mAh
+(„vorher“ = `--no-partial`, entspricht dem Stand vor dem Teil-Refresh):
+
+| Config | Refreshes/Tag | aktiv mAh/Tag | Summe mAh/Tag | „Bitte laden“ nach |
+|---|---|---|---|---|
+| `full.json` (Standard, ohne Uhrzeit), vorher | 1,0 voll | 0,051 | 1,864 | 1052 Tagen |
+| `full.json` (Standard, ohne Uhrzeit), mit Teil-Refresh | 1,0 voll (14 Teil in ~2,9 Jahren) | 0,051 | 1,864 | 1052 Tagen |
+| `full.json` + `showTime` (stündlich), vorher | 24 voll | 1,134 | 2,947 | 665 Tagen |
+| `full.json` + `showTime` (stündlich), mit Teil-Refresh | 2 voll + 22 Teil | 0,428 | 2,241 | **875 Tagen** |
+
+Bei einem Zeichnen pro Tag ist jedes Zeichnen ein Voll-Refresh (24-h-Regel), der Verbrauch
+bleibt gleich. Mit Uhrzeit-Anzeige spart der Teil-Refresh etwa 0,7 mAh/Tag (+32 % Laufzeit);
+dann bestimmen Ruhestrom und Selbstentladung wieder den Verbrauch.
+
 ## Messung
 1. Strommessgerät mit µA-Bereich (oder einen Power-Profiler wie Nordic PPK2) **in Reihe zum Akku** schalten: Akku → Messgerät → JST-Stecker.
 2. USB abziehen (sonst versorgt der Laderegler).

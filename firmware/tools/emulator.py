@@ -7,11 +7,14 @@
 #
 # Der Emulator nutzt dieselbe Logik und dasselbe Rendering wie die Firmware:
 #   since_core (runCycle, callApi, handleRpc) + src/render.cpp mit den echten U8g2-Fonts.
-# Simuliert werden: Uhr (Zeitraffer), DS3231 inkl. Stromverlust, Akku (Entladung/Laden),
+# Simuliert werden: Uhr (Zeitraffer), DS3231 inkl. Stromverlust und Temperatur (Schieberegler), Akku (Entladung/Laden),
 # NVS (Datei), Tasten, Setup-Modus mit Portal (/portal/) und BLE-RPC für die App (/api/rpc),
 # Abstürze und der Boot-Wächter (status.diag, Rollback nach fehlerhaftem Update, Pause bei
 # Absturzschleifen) mit zwei simulierten OTA-Partitionen.
-# Nicht emuliert: Funk, E-Paper-Wellenformen, Stromverbrauch einzelner Bauteile, echte Updates
+# Teil-Refresh: gleiche Entscheidung wie das Gerät (since::decideRefresh); ein Teil-Refresh
+# übernimmt nur sein Fenster ins Panelbild. Die Browser-Ansicht blitzt nur beim Voll-Refresh
+# und umrandet das Fenster eines Teil-Refreshs kurz.
+# Nicht emuliert: Funk, E-Paper-Wellenformen (Ghosting), Stromverbrauch einzelner Bauteile, echte Updates
 # (updateCheck/updateStart antworten "unsupported").
 import argparse
 import ctypes
@@ -19,6 +22,7 @@ import glob
 import hashlib
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -38,7 +42,8 @@ BUILD = os.path.join(ROOT, ".pio", "emulator")
 # Energie-Annahmen wie tools/sim (bis docs/power.md echte Messwerte hat)
 SLEEP_UA = 20.0
 WAKE_MAS = 0.3 * 40
-DRAW_MAS = 4.5 * 35
+DRAW_MAS = 4.5 * 35       # Voll-Refresh
+PARTIAL_MAS = 1.2 * 35    # Teil-Refresh (Annahme, siehe docs/power.md „Teil-Refresh“)
 SETUP_MA = 110.0     # WLAN-AP + BLE aktiv
 CHARGE_MA = 500.0
 CAPACITY_MAS = 2000 * 3600.0
@@ -96,6 +101,7 @@ class Device:
         L = self.lib
         L.emu_init.argtypes = [ctypes.c_char_p]
         L.emu_set_world.argtypes = [ctypes.c_longlong, ctypes.c_int, ctypes.c_int]
+        L.emu_set_temperature.argtypes = [ctypes.c_double, ctypes.c_int]
         for fn in ("emu_wake", "emu_setup_tick", "emu_setup_info", "emu_rpc", "emu_crash",
                    "emu_install_image", "emu_diag"):
             getattr(L, fn).restype = ctypes.c_char_p
@@ -115,11 +121,15 @@ class Device:
         self.charge = CAPACITY_MAS * 0.8
         self.usb = False
         self.internet = False
+        self.temperature = 20.0      # °C am DS3231-Sensor; None = RTC liefert keinen Messwert
         self.awake_state = {}
         self.next_wake = 0
         self.frame = 0
         self.png = b""
         self.log = []
+        self.refreshes = []       # [Weltzeit, "full"|"partial", Grund, [x, y, w, h]]
+        self.last_refresh = None
+        self.refresh_stats = {}
         self.wake("power_on")
 
     # --- Akku
@@ -137,6 +147,8 @@ class Device:
 
     def sync_world(self):
         self.lib.emu_set_world(int(self.world), self.mv(), 1 if self.internet else 0)
+        known = self.temperature is not None
+        self.lib.emu_set_temperature(self.temperature if known else 0.0, 1 if known else 0)
 
     def add_log(self, text):
         if text:
@@ -147,9 +159,15 @@ class Device:
     def apply(self, raw):
         r = json.loads(raw)
         self.add_log(r.get("log", ""))
+        if "refreshStats" in r:
+            self.refresh_stats = r["refreshStats"]
         if r.get("drawn"):
-            self.charge -= DRAW_MAS
+            rf = r.get("refresh") or {"mode": "full", "reason": "?", "rect": [0, 0, 0, 0]}
+            self.charge -= PARTIAL_MAS if rf["mode"] == "partial" else DRAW_MAS
             self.frame += 1
+            self.last_refresh = dict(rf, frame=self.frame)
+            self.refreshes.append([int(self.world), rf["mode"], rf["reason"], rf["rect"]])
+            self.refreshes = self.refreshes[-5000:]
             self.render_png()
         self.charge -= WAKE_MAS
         if "nextWakeUtc" in r:
@@ -252,8 +270,11 @@ class Device:
                 "batteryMv": self.mv(), "batteryPercent": round(100 * self.charge / CAPACITY_MAS, 1),
                 "usb": self.usb, "internet": self.internet,
                 "nextWakeUtc": self.next_wake, "rtcUtc": s.get("rtcUtc", 0),
-                "rtcLostPower": s.get("rtcLostPower", False), "setup": info, "log": self.log[-60:],
+                "rtcLostPower": s.get("rtcLostPower", False), "setup": info,
+                "temperatureC": self.temperature,
+                "temperatureBlocked": s.get("temperatureBlocked", False), "log": self.log[-60:],
                 "diag": json.loads(self.lib.emu_diag()),
+                "refresh": {"last": self.last_refresh, "stats": self.refresh_stats},
             }
 
 
@@ -344,6 +365,10 @@ def make_handler(dev):
                         dev.usb = q["usb"][0] == "1"
                     if "internet" in q:
                         dev.internet = q["internet"][0] == "1"
+                    if "temperature" in q:
+                        t = float(q["temperature"][0])
+                        if math.isfinite(t):  # NaN/±inf verwerfen
+                            dev.temperature = max(-40.0, min(85.0, round(t * 4) / 4))  # DS3231: 0,25 °C
                     if "crash" in q:
                         dev.crash(max(1, min(10, int(q["crash"][0]))))
                     if "install" in q and q["install"][0] in ("ok", "faulty"):

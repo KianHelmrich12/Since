@@ -68,6 +68,7 @@ since-update-v1
   - Automatisch mit dem wöchentlichen NTP-Sync, wenn `autoUpdate` an ist und WLAN konfiguriert ist (Config v2).
   - Manuell im Portal oder in der App über `updateCheck`. Im Setup-Modus läuft dafür AP+STA, damit Portal und Internet gleichzeitig gehen.
 - **Akku:** Ein Update startet nur bei Akku ≥ 40 % oder angeschlossenem USB, sonst `failed`/`low_battery`.
+- **Temperatur:** Ein Update startet nur bei 0–45 °C am DS3231-Sensor (`status.temperatureC`), sonst `failed`/`temperature`. Geprüft wird nach dem Akku. Ohne Messwert (RTC fehlt) gibt es keine Sperre. Die Grenzen liegen innerhalb des Display-Bereichs (0–50 °C), damit die neue Firmware gleich nach dem Neustart zeichnen und sich bestätigen kann. Logik: `since::updateTemperatureOk`.
 - **Reihenfolge:** Manifest → Firmware in die inaktive App-Partition schreiben (SHA-256 und Größe prüfen) → LittleFS, wenn das Feld vorhanden ist und sich der Hash von dem im NVS gespeicherten unterscheidet → Boot-Partition umschalten → Neustart.
 - **Rollback:** Nach dem Neustart gilt die neue Firmware als „unbestätigt“ (`diag.pendingVerify`). Sie bestätigt sich nach dem ersten vollständigen Weckzyklus: Display gezeichnet, Alarm gesetzt. Bleibt die Bestätigung nach 3 Starts aus, schaltet das Gerät auf die vorherige Partition zurück (`diag.rolledBack = true`).
 
@@ -106,6 +107,7 @@ Beide Aufrufe kehren sofort zurück. Den Fortschritt fragt man über `getStatus`
 | `size_mismatch` | Dateigröße stimmt nicht |
 | `flash_error` | Schreiben in den Flash fehlgeschlagen |
 | `low_battery` | Akku zu schwach für ein Update |
+| `temperature` | Gerät zu kalt oder zu warm für ein Update (erlaubt 0–45 °C) |
 | `busy` | es läuft bereits ein Update |
 | `unsupported` | Gerät oder Emulator kann keine Updates |
 

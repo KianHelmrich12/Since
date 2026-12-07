@@ -26,7 +26,21 @@
         @if (s.charging) {
           <z-badge status="info" dot>Lädt</z-badge>
         }
+        @switch (displayTemp()) {
+          @case ('cold') {
+            <z-badge status="warning" dot>Zu kalt für das Display</z-badge>
+          }
+          @case ('hot') {
+            <z-badge status="warning" dot>Zu warm für das Display</z-badge>
+          }
+        }
       </div>
+      @if (displayTemp() === 'cold' || displayTemp() === 'hot') {
+        <z-alert status="warning" icon="thermostat" title="Das Display pausiert.">
+          Außerhalb von 0 bis 50&nbsp;°C zeichnet das Gerät nicht, das alte Bild bleibt stehen. Es
+          versucht es stündlich erneut und zeichnet wieder ab 2&nbsp;°C bzw. unter 48&nbsp;°C.
+        </z-alert>
+      }
       <z-spec-list [items]="items()" />
     </div>
   }

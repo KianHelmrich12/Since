@@ -43,6 +43,9 @@ struct DeviceStatus {
   int setupRemainingS = 0;
   UpdateStatus update;
   DiagStatus diag;
+  // DS3231-Temperatur in °C (0,25 °C Auflösung); JSON null, wenn temperatureKnown = false
+  bool temperatureKnown = false;
+  float temperatureC = 0.0f;
 };
 
 class DeviceHooks {

@@ -140,6 +140,22 @@ describe('MockDevice firmware update', () => {
     expect(call(device({ batteryPercent: 25, charging: true }), 'updateStart')['ok']).toBe(true);
   });
 
+  it('refuses to start outside 0 to 45 °C like the firmware', () => {
+    for (const temperatureC of [-0.25, -12, 45.25]) {
+      expect(call(device({ temperatureC }), 'updateStart')).toMatchObject({
+        ok: false,
+        error: 'temperature',
+      });
+    }
+    for (const temperatureC of [0, 45, null]) {
+      expect(call(device({ temperatureC }), 'updateStart')['ok']).toBe(true);
+    }
+    // Akku wird zuerst geprüft
+    expect(call(device({ batteryPercent: 25, temperatureC: -5 }), 'updateStart')).toMatchObject({
+      error: 'low_battery',
+    });
+  });
+
   it('answers unsupported like the emulator', () => {
     const d = device({ updateSupported: false });
     expect(call(d, 'updateCheck')).toMatchObject({ ok: false, error: 'unsupported' });

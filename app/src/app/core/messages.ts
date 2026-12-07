@@ -27,6 +27,7 @@ const ISSUE_TEXT: Record<string, string> = {
   'tz:too_long': `Die Zeitzone ist länger als ${MAX_TZ_BYTES} Bytes. Wähle eine Vorgabe.`,
   'tz:invalid': 'Das ist keine gültige POSIX-Zeitzone. Beispiel: CET-1CEST,M3.5.0,M10.5.0/3.',
   'layout:invalid': 'Dieses Layout kennt das Gerät nicht. Wähle Standard oder Minimal.',
+  'language:invalid': 'Diese Sprache kennt das Gerät nicht. Wähle Deutsch oder English.',
   'update.mode:invalid': 'Diesen Aktualisierungsmodus kennt das Gerät nicht.',
   'update.intervalMinutes:out_of_range': `Das Intervall muss zwischen ${MIN_INTERVAL_MINUTES} und ${MAX_INTERVAL_MINUTES} Minuten liegen.`,
   'wifi.ssid:too_long': `Die SSID ist länger als ${MAX_SSID_BYTES} Bytes. Prüfe den Netzwerknamen.`,
@@ -79,6 +80,8 @@ export const UPDATE_ERROR_TEXT: Record<UpdateErrorCode, string> = {
     'Das Gerät konnte das Update nicht speichern. Es läuft mit der bisherigen Firmware weiter. Versuche es erneut oder aktualisiere per USB-Kabel.',
   low_battery:
     'Der Akku ist zu schwach für ein Update. Lade das Gerät auf mindestens 40 % oder schließe USB an.',
+  temperature:
+    'Das Gerät ist zu kalt oder zu warm für ein Update. Bring es an einen Ort mit 0 bis 45 °C, warte etwa eine Viertelstunde und versuche es erneut.',
   busy: 'Es läuft bereits ein Update. Warte, bis es fertig ist.',
   unsupported: 'Dieses Gerät unterstützt keine Updates.',
 };

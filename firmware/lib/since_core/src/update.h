@@ -98,4 +98,11 @@ UpdateDecision evaluateManifest(const std::string& json, const std::string& runn
 // Akku-Schwelle für den Start eines Updates. usb: -1 unbekannt, 0 nein, 1 ja.
 bool updateBatteryOk(int batteryPercent, int usb);
 
+// Temperatur-Schwelle für den Start eines Updates (Fehlercode "temperature"): nur bei
+// 0…45 °C, damit Flash-Schreiben und die höhere Last (WLAN) den Akku nicht in der Kälte bzw.
+// Hitze belasten. Unbekannte Temperatur (keine RTC) sperrt nicht.
+constexpr float kUpdateMinTemperatureC = 0.0f;
+constexpr float kUpdateMaxTemperatureC = 45.0f;
+bool updateTemperatureOk(bool temperatureKnown, float celsius);
+
 }  // namespace since

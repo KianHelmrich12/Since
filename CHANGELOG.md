@@ -5,6 +5,26 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 ### Added
+- **Display-Sprache Deutsch oder Englisch:**
+  - Config-Schema v3 mit Feld `language`, Migration von v1 und v2
+  - englische Plural- und Ordinalregeln („Happy 3rd birthday!“), Tausendertrennzeichen je Sprache
+  - Auswahl im Portal und in der App
+- **Teil-Refresh des E-Papers:**
+  - nur der geänderte Bereich wird neu gezeichnet
+  - Voll-Refresh spätestens nach 12 Teil-Refreshes, nach 24 h oder nachts nach 02:00
+  - unter 10 °C immer voll
+  - mit Stundenanzeige rund 30 % längere Akkulaufzeit (Simulation: 665 → 875 Tage)
+- **Temperaturschutz über die DS3231:**
+  - Display nur zwischen 0 und 50 °C (Hysterese 2 °C, stündlicher neuer Versuch)
+  - Akku-Korrektur bei Kälte
+  - Updates nur zwischen 0 und 45 °C
+  - `temperatureC` im Status und in der App
+- Emulator: Temperatur-Regler, Anzeige von Teil- und Voll-Refresh, englische Prüfung.
+
+### Fixed
+- Temperatur der DS3231 wird mit Vorzeichen gelesen. RTClib liefert negative Werte als ca. 250 °C.
+
+### Added
 - CI: Änderungserkennung (Firmware/App nur bei Bedarf), Pflicht-Check `ci-ok`, Timeouts, Job-Zusammenfassung mit Größenbudget, Display-Bilder als Artefakt, actionlint.
 - Wöchentlicher Upstream-Canary (neueste Bibliotheken, automatisches Issue) und CodeQL.
 

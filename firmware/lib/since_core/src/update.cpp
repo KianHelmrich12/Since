@@ -418,4 +418,9 @@ bool updateBatteryOk(int batteryPercent, int usb) {
   return usb == 1 || batteryPercent >= kUpdateMinBatteryPercent;
 }
 
+bool updateTemperatureOk(bool temperatureKnown, float celsius) {
+  return !temperatureKnown ||
+         (celsius >= kUpdateMinTemperatureC && celsius <= kUpdateMaxTemperatureC);
+}
+
 }  // namespace since

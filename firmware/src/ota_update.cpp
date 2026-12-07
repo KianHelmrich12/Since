@@ -332,6 +332,13 @@ bool batteryOk(int batteryMv) {
   return since::updateBatteryOk(pct, usb);
 }
 
+// Temperatur-Schwelle (since::updateTemperatureOk); ohne lesbare RTC kein Hindernis.
+bool temperatureOk() {
+  float c = 0.0f;
+  const bool known = hw::rtcTemperature(&c);
+  return since::updateTemperatureOk(known, c);
+}
+
 std::string startJob(const since::Config& cfg, bool installNow, int batteryMv) {
   if (g_restart) return "busy";        // Neustart steht bevor
   if (g_busy.exchange(true)) return "busy";  // Portal und BLE können gleichzeitig fragen
@@ -340,6 +347,7 @@ std::string startJob(const since::Config& cfg, bool installNow, int batteryMv) {
   std::string err;
   if (cfg.wifiSsid.empty()) err = "no_wifi";
   else if (installNow && !batteryOk(batteryMv)) err = "low_battery";
+  else if (installNow && !temperatureOk()) err = "temperature";
   if (!err.empty()) {
     fail(err);
     g_busy = false;
@@ -368,6 +376,11 @@ bool runAutomatic(const since::Config& cfg, int batteryMv) {
   beginRun("checking");
   if (!batteryOk(batteryMv)) {
     fail("low_battery");
+    g_busy = false;
+    return false;
+  }
+  if (!temperatureOk()) {
+    fail("temperature");
     g_busy = false;
     return false;
   }

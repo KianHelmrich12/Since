@@ -80,23 +80,30 @@ Gilt für `GET /api/status` und `getStatus`.
   "rtcLostPower": false,
   "nowUtc": 1795000000,
   "lastSync": 1794400000,
-  "setupRemainingS": 512
+  "setupRemainingS": 512,
+  "temperatureC": 21.25
 }
 ```
 `lastSync` ist `0`, wenn noch nie synchronisiert wurde. `charging` ist `null`, wenn das Gerät den Ladezustand nicht ermitteln kann.
+`temperatureC` ist die Temperatur des DS3231-Sensors im Gehäuse in °C (Auflösung 0,25 °C), `null`, wenn die RTC fehlt oder nicht antwortet. Ältere Firmware lässt das Feld weg.
+Die Firmware nutzt den Wert so (Logik in `since_core/temperature.h`, `since::updateTemperatureOk`):
+- **Display:** Außerhalb von 0–50 °C zeichnet das Gerät nicht. Das alte Bild bleibt stehen, das Gerät versucht es stündlich erneut. Wieder gezeichnet wird ab 2 °C bzw. bis 48 °C (Hysterese 2 °C).
+- **Akku:** Unter 10 °C wird die gemessene Spannung für Akkustufe und Akkuanzeige auf dem Display um 2 mV/°C angehoben, höchstens um 40 mV. `batteryMv` und `batteryPercent` im Status zeigen weiter den Messwert.
+- **Updates:** nur bei 0–45 °C, sonst Fehler `temperature` (siehe [update-protocol.md](update-protocol.md)).
 
 ## Config-Schema
 Maßgeblich sind `firmware/lib/since_core/src/config.h` und die Fixtures in `shared/fixtures/config/`.
 
 | Feld | Typ | Default | Regeln |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | eine neuere Version wird abgelehnt |
+| `schemaVersion` | int | 3 | eine neuere Version wird abgelehnt; ältere werden migriert (v1→v2: `autoUpdate` = true, v2→v3: `language` = `"de"`) |
 | `name` | string | `""` | ≤ 32 Zeichen, nur druckbares Latin-1 (`unsupported_char`) |
 | `occasion` | string | `""` | ≤ 64 Zeichen, nur druckbares Latin-1 |
 | `event` | string | `""` | `YYYY-MM-DDTHH:MM[:SS]` in Lokalzeit; `""` = kein Ereignis |
 | `tz` | string | `CET-1CEST,M3.5.0,M10.5.0/3` | POSIX-TZ, ≤ 64 Bytes |
 | `layout` | `"standard"` \| `"minimal"` | `standard` | |
 | `showTime` | bool | false | zeigt zusätzlich die Stunden |
+| `language` | `"de"` \| `"en"` | `de` | Sprache der Display-Texte (ab v3); das Portal bleibt deutsch. Andere Werte: `invalid` |
 | `update.mode` | `"auto"` \| `"interval"` | `auto` | |
 | `update.intervalMinutes` | int | 60 | 10–1440, wird nur bei `interval` geprüft |
 | `wifi.ssid` | string | `""` | ≤ 32 Bytes |
@@ -104,3 +111,4 @@ Maßgeblich sind `firmware/lib/since_core/src/config.h` und die Fixtures in `sha
 | `wifi.passwordSet` | bool | – | nur in Antworten |
 | `ntp` | bool | false | erfordert `wifi.ssid` |
 | `portalSecure` | bool | true | Hotspot mit zufälligem WPA2-Passwort, das das Display anzeigt |
+| `autoUpdate` | bool | true | signierte Firmware-Updates beim NTP-Sync automatisch installieren (ab v2) |

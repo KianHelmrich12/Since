@@ -2,9 +2,12 @@
 // Geräte-Emulator: spielt die Weck-Zyklen der Firmware im Zeitraffer durch.
 // Nutzt dieselbe Logik wie src/main.cpp (since::runCycle); simuliert werden RTC, Akku
 // (Ladung → Spannung), Tasten und der Energieverbrauch. Gebaut/gestartet von tools/sim.py.
+// Teil-Refresh: Entscheidung wie auf dem Gerät (CycleResult::refresh, Zustand wie im
+// RTC-Speicher); ohne Rendering ist das Fenster der ganze Bildschirm, die Energie hängt hier
+// nur vom Modus ab (Annahmen siehe Params und docs/power.md „Teil-Refresh“).
 //
 // Ausgabe (stdout, Tab-getrennt):
-//   wake  <utc> <local> <mv> <level> <draw> <reason>
+//   wake  <utc> <local> <mv> <level> <draw> <reason> <refresh: -|full|partial>
 //   frame <n> <key> <value>          (Bildschirm-Modell jeder Neuzeichnung, bis --frames)
 //   summary <key> <value>
 #include <cmath>
@@ -35,6 +38,9 @@ struct Params {
   double wakeMa = 40;
   double drawMs = 4500;          // Vollbild-Refresh 7,5″ UC8179
   double drawMa = 35;
+  double partialMs = 1200;       // Teil-Refresh inkl. Init + RAM schreiben (Annahme, MANUELL messen)
+  double partialMa = 35;
+  bool noPartial = false;        // --no-partial: nur Voll-Refreshes (Vergleich mit vorher)
   double selfDischargePctMonth = 2;  // LiPo-Selbstentladung
   int frames = 12;
   std::map<Epoch, std::string> presses;  // UTC → key1/key2
@@ -95,6 +101,9 @@ int main(int argc, char** argv) {
     else if (a == "--sleep-ua") p.sleepUa = std::atof(val().c_str());
     else if (a == "--draw-ms") p.drawMs = std::atof(val().c_str());
     else if (a == "--draw-ma") p.drawMa = std::atof(val().c_str());
+    else if (a == "--partial-ms") p.partialMs = std::atof(val().c_str());
+    else if (a == "--partial-ma") p.partialMa = std::atof(val().c_str());
+    else if (a == "--no-partial") p.noPartial = true;
     else if (a == "--frames") p.frames = std::atoi(val().c_str());
     else if (a == "--press") {  // 2026-03-12T10:00=key1
       const std::string v = val();
@@ -128,10 +137,11 @@ int main(int argc, char** argv) {
   BatteryLevel level = BatteryLevel::kOk;
   bool force = true;  // Einschalten
   std::string reason = "power_on";
-  long wakes = 0, draws = 0;
+  long wakes = 0, draws = 0, fulls = 0, partials = 0;
+  RefreshState refresh;  // RTC-Speicher: nach dem Einschalten ungültig → erster Refresh voll
   int frame = 0;
   double emptyAtDays = -1;
-  double sleepMas = 0, wakeMas = 0, drawMas = 0, selfMas = 0;
+  double sleepMas = 0, wakeMas = 0, drawMas = 0, partialMas = 0, selfMas = 0;
 
   while (now < tEnd) {
     const int mv = millivoltsForPercent(100.0 * chargeMas / capacityMas);
@@ -145,6 +155,7 @@ int main(int argc, char** argv) {
     ci.previousLevel = level;
     ci.forceRedraw = force;
     ci.lastFingerprint = lastFp;
+    ci.refresh = refresh;
     const CycleResult r = runCycle(ci);
     level = r.level;
     lastFp = r.fingerprint;
@@ -152,14 +163,22 @@ int main(int argc, char** argv) {
 
     double used = p.wakeMs / 1000.0 * p.wakeMa;
     wakeMas += used;
+    const char* refreshName = "-";
     if (r.draw) {
       ++draws;
-      drawMas += p.drawMs / 1000.0 * p.drawMa;
-      used += p.drawMs / 1000.0 * p.drawMa;
+      const bool partial = !p.noPartial && r.refresh.mode == RefreshMode::kPartial;
+      const RefreshMode done = partial ? RefreshMode::kPartial : RefreshMode::kFull;
+      refresh = done == r.refresh.mode ? r.refreshState : afterRefresh(refresh, r.model, done, now);
+      const double mas = partial ? p.partialMs / 1000.0 * p.partialMa : p.drawMs / 1000.0 * p.drawMa;
+      (partial ? partialMas : drawMas) += mas;
+      used += mas;
+      ++(partial ? partials : fulls);
+      refreshName = partial ? "partial" : "full";
       if (frame < p.frames) dumpFrame(frame++, r.model);
     }
-    std::printf("wake\t%lld\t%s\t%d\t%d\t%d\t%s\n", static_cast<long long>(now),
-                iso(tz.toLocal(now)).c_str(), mv, static_cast<int>(level), r.draw ? 1 : 0, reason.c_str());
+    std::printf("wake\t%lld\t%s\t%d\t%d\t%d\t%s\t%s\n", static_cast<long long>(now),
+                iso(tz.toLocal(now)).c_str(), mv, static_cast<int>(level), r.draw ? 1 : 0, reason.c_str(),
+                refreshName);
     if (level == BatteryLevel::kCritical && emptyAtDays < 0) {
       emptyAtDays = static_cast<double>(now - t0) / 86400.0;
       if (p.untilEmpty) break;
@@ -185,16 +204,21 @@ int main(int argc, char** argv) {
   }
 
   const double simDays = static_cast<double>(now - t0) / 86400.0;
-  const double perDayMah = (sleepMas + wakeMas + drawMas + selfMas) / 3600.0 / (simDays > 0 ? simDays : 1);
+  const double perDayMah =
+      (sleepMas + wakeMas + drawMas + partialMas + selfMas) / 3600.0 / (simDays > 0 ? simDays : 1);
   auto sum = [](const char* k, const std::string& v) { std::printf("summary\t%s\t%s\n", k, v.c_str()); };
   char b[64];
   std::snprintf(b, sizeof b, "%.1f", simDays); sum("days", b);
   sum("wakes", std::to_string(wakes));
   sum("draws", std::to_string(draws));
+  sum("full_refreshes", std::to_string(fulls));
+  sum("partial_refreshes", std::to_string(partials));
   std::snprintf(b, sizeof b, "%.2f", wakes / (simDays > 0 ? simDays : 1)); sum("wakes_per_day", b);
   std::snprintf(b, sizeof b, "%.3f", perDayMah); sum("mah_per_day", b);
   std::snprintf(b, sizeof b, "%.3f", sleepMas / 3600.0 / (simDays > 0 ? simDays : 1)); sum("sleep_mah_per_day", b);
-  std::snprintf(b, sizeof b, "%.3f", (wakeMas + drawMas) / 3600.0 / (simDays > 0 ? simDays : 1)); sum("active_mah_per_day", b);
+  std::snprintf(b, sizeof b, "%.3f", (wakeMas + drawMas + partialMas) / 3600.0 / (simDays > 0 ? simDays : 1)); sum("active_mah_per_day", b);
+  std::snprintf(b, sizeof b, "%.3f", drawMas / 3600.0 / (simDays > 0 ? simDays : 1)); sum("full_mah_per_day", b);
+  std::snprintf(b, sizeof b, "%.3f", partialMas / 3600.0 / (simDays > 0 ? simDays : 1)); sum("partial_mah_per_day", b);
   std::snprintf(b, sizeof b, "%.3f", selfMas / 3600.0 / (simDays > 0 ? simDays : 1)); sum("selfdischarge_mah_per_day", b);
   std::snprintf(b, sizeof b, "%.1f", 100.0 * chargeMas / capacityMas); sum("battery_percent_end", b);
   std::snprintf(b, sizeof b, "%.0f", emptyAtDays); sum("empty_after_days", emptyAtDays < 0 ? "-" : b);
