@@ -89,6 +89,13 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 Kian Helmrich and the since contributors"
 SPDX-License-Identifier = "CC0-1.0"
 
+# --- Verhaltenskodex: Contributor Covenant 2.1 (CC-BY-4.0) ----------------------------
+[[annotations]]
+path = "CODE_OF_CONDUCT.md"
+precedence = "override"
+SPDX-FileCopyrightText = "2014-2021 Coraline Ada Ehmke and the Contributor Covenant contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # --- Fremdcode ------------------------------------------------------------------------
 # Monocypher (Ed25519-Prüfung für signierte Updates). Upstream stellt die Wahl zwischen
 # CC0-1.0 und BSD-2-Clause frei; since nutzt Monocypher unter CC0-1.0.
