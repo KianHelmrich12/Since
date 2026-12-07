@@ -135,7 +135,7 @@ static void test_status_codes() {
   TEST_ASSERT_TRUE(applyJson("[1,2]", &c).status == ConfigStatus::kInvalidJson);
   TEST_ASSERT_TRUE(applyJson("{", &c).status == ConfigStatus::kInvalidJson);
   TEST_ASSERT_TRUE(applyJson("{\"name\":1}", &c).status == ConfigStatus::kWrongType);
-  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":2}", &c).status ==
+  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":3}", &c).status ==
                    ConfigStatus::kUnsupportedVersion);
   TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":0}", &c).status ==
                    ConfigStatus::kUnsupportedVersion);
@@ -181,6 +181,21 @@ static void test_displayable_chars() {
   Config c = defaultConfig();
   const ConfigResult r = applyJson("{\"name\":\"Łukasz\"}", &c);
   TEST_ASSERT_TRUE(hasIssue(r, "name", "unsupported_char"));
+}
+
+static void test_migration_v1_to_v2() {
+  // Altes NVS-Dokument (v1, ohne autoUpdate) wird geladen und migriert
+  Config c = defaultConfig();
+  c.autoUpdate = false;  // Ausgangswert soll von der Migration überschrieben werden
+  const ConfigResult r = applyJson(readFile(kFixtures + "/valid/legacy_v1.json"), &c);
+  TEST_ASSERT_TRUE(r.ok());
+  TEST_ASSERT_TRUE(c.autoUpdate);
+  TEST_ASSERT_EQUAL(kConfigSchemaVersion, c.schemaVersion);
+  TEST_ASSERT_EQUAL_STRING("Mila", c.name.c_str());
+  // v2 mit autoUpdate=false bleibt aus
+  TEST_ASSERT_TRUE(applyJson("{\"schemaVersion\":2,\"autoUpdate\":false}", &c).ok());
+  TEST_ASSERT_FALSE(c.autoUpdate);
+  TEST_ASSERT_TRUE(toJson(c, false).find("\"autoUpdate\":false") != std::string::npos);
 }
 
 static void test_utf8_length() {
@@ -239,6 +254,7 @@ int main(int, char**) {
   RUN_TEST(test_interval_ignored_in_auto_mode);
   RUN_TEST(test_name_length_counts_codepoints);
   RUN_TEST(test_displayable_chars);
+  RUN_TEST(test_migration_v1_to_v2);
   RUN_TEST(test_utf8_length);
   RUN_TEST(test_iso_parse_format);
   RUN_TEST(test_wifi_password_follows_ssid);

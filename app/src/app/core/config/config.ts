@@ -6,7 +6,7 @@
 import { DateTime, isValidDateTime } from './civil';
 import { DEFAULT_TZ, TimeZone } from './tz';
 
-export const CONFIG_SCHEMA_VERSION = 1;
+export const CONFIG_SCHEMA_VERSION = 2; // v2: autoUpdate
 
 // Grenzen (Zeichen = Unicode-Codepoints, Bytes = UTF-8)
 export const MAX_NAME_CHARS = 32;
@@ -37,6 +37,7 @@ export interface Config {
   wifiPassword: string;
   ntp: boolean;
   portalSecure: boolean;
+  autoUpdate: boolean;
 }
 
 /** JSON-Form wie bei GET /api/config bzw. getConfig (ohne Passwort). */
@@ -52,6 +53,7 @@ export interface ApiConfig {
   wifi: { ssid: string; password?: string; passwordSet?: boolean };
   ntp: boolean;
   portalSecure: boolean;
+  autoUpdate: boolean;
 }
 
 /** Partielles Dokument für setConfig. Fehlende Felder bleiben auf dem Gerät erhalten. */
@@ -67,6 +69,7 @@ export interface ConfigPatch {
   wifi?: { ssid?: string; password?: string };
   ntp?: boolean;
   portalSecure?: boolean;
+  autoUpdate?: boolean;
 }
 
 export interface ValidationIssue {
@@ -100,6 +103,7 @@ export function defaultConfig(): Config {
     wifiPassword: '',
     ntp: false,
     portalSecure: true,
+    autoUpdate: true,
   };
 }
 
@@ -260,13 +264,15 @@ export function applyJson(json: string | unknown, cfg: Config): ConfigResult {
     }
     version = root['schemaVersion'];
   }
-  // Für v1 gibt es noch keine Migrationen; ältere oder neuere Versionen werden abgelehnt.
-  if (version !== CONFIG_SCHEMA_VERSION) {
+  // Migrationen wie in der Firmware: v1 → v2 schaltet autoUpdate ein, wenn es fehlt.
+  if (version < 1 || version > CONFIG_SCHEMA_VERSION) {
     return {
       status: 'unsupported_version',
       issues: [{ field: 'schemaVersion', code: 'unsupported' }],
     };
   }
+
+  if (version === 1 && isNull(root['autoUpdate'])) root['autoUpdate'] = true;
 
   const next: Config = { ...cfg, event: cfg.event ? { ...cfg.event } : null };
   const r = new Reader();
@@ -329,6 +335,7 @@ export function applyJson(json: string | unknown, cfg: Config): ConfigResult {
 
   r.bool(root['ntp'], 'ntp', (b) => (next.ntp = b));
   r.bool(root['portalSecure'], 'portalSecure', (b) => (next.portalSecure = b));
+  r.bool(root['autoUpdate'], 'autoUpdate', (b) => (next.autoUpdate = b));
 
   if (r.wrongTypeSeen) return { status: 'wrong_type', issues: r.issues };
   if (r.issues.length > 0) return { status: 'invalid', issues: r.issues };
@@ -357,5 +364,6 @@ export function toJson(c: Config, includeSecrets: boolean): ApiConfig {
       : { ssid: c.wifiSsid, passwordSet: c.wifiPassword !== '' },
     ntp: c.ntp,
     portalSecure: c.portalSecure,
+    autoUpdate: c.autoUpdate,
   };
 }

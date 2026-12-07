@@ -12,6 +12,24 @@ namespace since {
 
 constexpr int kBleProtocolVersion = 1;
 
+// Zustand des Firmware-Updates (docs/update-protocol.md)
+struct UpdateStatus {
+  std::string state = "idle";  // idle|checking|downloading|verifying|installing|done|failed
+  int progress = 0;            // 0..100
+  std::string available;       // neuere Version laut Manifest, sonst leer
+  std::string notes;           // Release-Notes zur verfügbaren Version
+  std::string error;           // Fehlercode bei state=failed
+  Epoch lastCheck = 0;
+};
+
+// Diagnose für Support und Feldtests
+struct DiagStatus {
+  std::string resetReason;  // poweron|deepsleep|brownout|panic|watchdog|software|other
+  int bootCount = 0;        // Starts seit dem letzten Stromverlust
+  bool rolledBack = false;  // nach fehlgeschlagenem Update auf die Vorversion zurückgekehrt
+  bool pendingVerify = false;  // neue Firmware läuft, aber noch nicht bestätigt
+};
+
 struct DeviceStatus {
   std::string fw;
   std::string name;
@@ -23,6 +41,8 @@ struct DeviceStatus {
   Epoch nowUtc = 0;
   Epoch lastSync = 0;
   int setupRemainingS = 0;
+  UpdateStatus update;
+  DiagStatus diag;
 };
 
 class DeviceHooks {
@@ -35,6 +55,10 @@ class DeviceHooks {
   virtual void requestRedraw() = 0;
   virtual void requestExitSetup() = 0;
   virtual void touch() {}  // Aktivität (verlängert Setup-Timeout)
+  // Firmware-Update (docs/update-protocol.md). Rückgabe: Fehlercode, leer = gestartet.
+  // Beide laufen asynchron; das Ergebnis steht danach in status().update.
+  virtual std::string checkUpdate() { return "unsupported"; }
+  virtual std::string startUpdate() { return "unsupported"; }
 };
 
 struct ApiResponse {
@@ -46,7 +70,8 @@ struct ApiResponse {
 
 std::string statusJson(const DeviceStatus& s);
 
-// op: getInfo, getConfig, setConfig, setTime, getStatus, redraw, exitSetup
+// op: getInfo, getConfig, setConfig, setTime, getStatus, redraw, exitSetup,
+//     updateCheck, updateStart
 // params: JSON-Objekt (bei setConfig das Config-Objekt, bei setTime {"epoch":…})
 ApiResponse callApi(DeviceHooks& dev, const std::string& op, const std::string& paramsJson);
 

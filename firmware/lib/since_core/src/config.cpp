@@ -12,10 +12,16 @@ namespace since {
 namespace {
 
 // Migrationen: Eintrag i hebt ein Dokument von Version i+1 auf i+2.
-// Für v1 gibt es noch keine; neue Schritte hier anhängen und kConfigSchemaVersion erhöhen.
+// Neue Schritte hier anhängen und kConfigSchemaVersion erhöhen.
 using Migration = void (*)(JsonObject doc);
-const Migration kMigrations[] = {nullptr};
-constexpr int kMigrationCount = 0;
+
+// v1 → v2: automatische Updates eingeführt; bestehende Geräte bekommen sie eingeschaltet.
+void migrateV1toV2(JsonObject doc) {
+  if (doc["autoUpdate"].isNull()) doc["autoUpdate"] = true;
+}
+
+const Migration kMigrations[] = {migrateV1toV2};
+constexpr int kMigrationCount = sizeof(kMigrations) / sizeof(kMigrations[0]);
 
 bool migrate(JsonObject doc, int fromVersion) {
   for (int v = fromVersion; v < kConfigSchemaVersion; ++v) {
@@ -266,6 +272,7 @@ ConfigResult applyJson(const std::string& json, Config* cfg) {
 
   r.boolean(root["ntp"], "ntp", &next.ntp);
   r.boolean(root["portalSecure"], "portalSecure", &next.portalSecure);
+  r.boolean(root["autoUpdate"], "autoUpdate", &next.autoUpdate);
 
   if (result.status == ConfigStatus::kWrongType) return result;
   if (!result.issues.empty()) {
@@ -300,6 +307,7 @@ std::string toJson(const Config& c, bool includeSecrets) {
   else wifi["passwordSet"] = !c.wifiPassword.empty();
   doc["ntp"] = c.ntp;
   doc["portalSecure"] = c.portalSecure;
+  doc["autoUpdate"] = c.autoUpdate;
   std::string out;
   serializeJson(doc, out);
   return out;

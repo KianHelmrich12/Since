@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "product": "since-ee04",
+  "channel": "stable",
+  "version": "1.2.3",
+  "released": "2026-12-07T10:00:00Z",
+  "minVersion": "0.9.0",
+  "notes": "Testversion: Fehlerbehebungen",
+  "firmware": {
+    "url": "https://example.invalid/update/firmware-1.2.3.bin",
+    "size": 2800,
+    "sha256": "6d53db32204be669a2212fcd7f635a4a495a4fd676383a4713cad4f9f90cdd11"
+  },
+  "littlefs": {
+    "url": "https://example.invalid/update/littlefs-1.2.3.bin",
+    "size": 1400,
+    "sha256": "deadc71cfd1d369abfb701ad8948303d86d2bb0504f04fe4bf03e0a3df80d13b"
+  },
+  "signature": "3v0vJZm8liupa4GwFobrZ4jE5DLERzJso+dBSklq9J3rwO0onIPJsYYn3LV0FOIhCvBeDSkCcfgYylauyHCZAw=="
+}

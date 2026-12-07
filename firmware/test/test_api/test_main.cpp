@@ -36,6 +36,13 @@ class FakeDevice : public DeviceHooks {
   void requestRedraw() override { redraw = true; }
   void requestExitSetup() override { exitSetup = true; }
   void touch() override { ++touches; }
+  std::string updateErr;
+  bool started = false;
+  std::string checkUpdate() override { return updateErr; }
+  std::string startUpdate() override {
+    if (updateErr.empty()) started = true;
+    return updateErr;
+  }
 };
 
 static FakeDevice* dev;
@@ -128,6 +135,35 @@ static void test_get_config_hides_password() {
   TEST_ASSERT_TRUE(parse(body)["wifi"]["passwordSet"].as<bool>());
 }
 
+static void test_update_ops() {
+  JsonDocument d = parse(callApi(*dev, "getStatus", "{}").body);
+  TEST_ASSERT_EQUAL_STRING("idle", d["update"]["state"]);
+  TEST_ASSERT_TRUE(d["update"]["available"].isNull());
+  TEST_ASSERT_TRUE(d["diag"]["bootCount"].is<int>());
+  TEST_ASSERT_TRUE(callApi(*dev, "updateCheck", "{}").ok);
+  TEST_ASSERT_TRUE(callApi(*dev, "updateStart", "{}").ok);
+  TEST_ASSERT_TRUE(dev->started);
+  dev->updateErr = "no_wifi";
+  ApiResponse r = callApi(*dev, "updateStart", "{}");
+  TEST_ASSERT_FALSE(r.ok);
+  TEST_ASSERT_EQUAL(503, r.httpStatus());
+  d = parse(handleRpc(*dev, "{\"id\":3,\"op\":\"updateCheck\"}"));
+  TEST_ASSERT_EQUAL_STRING("no_wifi", d["error"]);
+}
+
+static void test_update_unsupported_by_default() {
+  class Minimal : public DeviceHooks {
+   public:
+    Config loadConfig() override { return defaultConfig(); }
+    bool saveConfig(const Config&) override { return true; }
+    bool setTime(Epoch) override { return true; }
+    DeviceStatus status() override { return DeviceStatus(); }
+    void requestRedraw() override {}
+    void requestExitSetup() override {}
+  } m;
+  TEST_ASSERT_EQUAL(501, callApi(m, "updateStart", "{}").httpStatus());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_get_info_and_status);
@@ -139,5 +175,7 @@ int main(int, char**) {
   RUN_TEST(test_rpc_roundtrip);
   RUN_TEST(test_rpc_bad_request);
   RUN_TEST(test_get_config_hides_password);
+  RUN_TEST(test_update_ops);
+  RUN_TEST(test_update_unsupported_by_default);
   return UNITY_END();
 }
