@@ -94,6 +94,17 @@
       </div>
     </section>
     <section class="card">
+      <h2>Temperatur</h2>
+      <dl>
+        <dt>DS3231</dt><dd id="temp"></dd>
+        <dt>Display</dt><dd id="tempState"></dd>
+      </dl>
+      <input type="range" id="tempSlider" min="-20" max="60" step="0.5" aria-label="Temperatur am Gerät">
+      <p class="muted">Außerhalb von 0–50 °C zeichnet das Gerät nicht (altes Bild bleibt) und versucht es
+        stündlich erneut; wieder gezeichnet wird ab 2 °C bzw. unter 48 °C. Unter 10 °C wird die
+        Akkuspannung korrigiert, Updates nur bei 0–45 °C. Wirkt beim nächsten Aufwachen.</p>
+    </section>
+    <section class="card">
       <h2>Netz</h2>
       <div class="row"><button id="net">Internet im WLAN: aus</button></div>
       <p class="muted">Für den NTP-Sync (wenn im Portal WLAN + „Uhrzeit abgleichen“ gesetzt ist).</p>
@@ -126,6 +137,7 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const fmt = (t) => t ? new Date(t * 1000).toLocaleString('de-DE') : '–';
+const fmtTemp = (c) => c === null ? 'kein Messwert' : c.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' °C';
 let lastFrame = -1, state = null, setupShown = false;
 
 async function post(path) { await fetch(path, { method: 'POST' }); refresh(); }
@@ -134,6 +146,8 @@ document.querySelectorAll('[data-key]').forEach((b) => b.onclick = () => post('/
 document.querySelectorAll('[data-speed]').forEach((b) => b.onclick = () => post('/emu/control?speed=' + b.dataset.speed));
 document.querySelectorAll('[data-adv]').forEach((b) => b.onclick = () => post('/emu/control?advance=' + b.dataset.adv));
 $('#batSlider').onchange = (e) => post('/emu/control?battery=' + e.target.value);
+$('#tempSlider').oninput = (e) => { $('#temp').textContent = fmtTemp(Number(e.target.value)); };
+$('#tempSlider').onchange = (e) => post('/emu/control?temperature=' + e.target.value);
 $('#usb').onclick = () => post('/emu/control?usb=' + (state && state.usb ? 0 : 1));
 $('#net').onclick = () => post('/emu/control?internet=' + (state && state.internet ? 0 : 1));
 $('#coin').onclick = () => post('/emu/control?coincell=remove');
@@ -157,6 +171,13 @@ async function refresh() {
   $('#next').textContent = s.setup.active ? 'im Setup-Modus' : fmt(s.nextWakeUtc);
   $('#bat').textContent = s.batteryPercent + ' % · ' + (s.batteryMv / 1000).toFixed(2) + ' V' + (s.usb ? ' · lädt' : '');
   if (document.activeElement !== $('#batSlider')) $('#batSlider').value = Math.round(s.batteryPercent);
+  if (document.activeElement !== $('#tempSlider')) {
+    $('#temp').textContent = fmtTemp(s.temperatureC);
+    if (s.temperatureC !== null) $('#tempSlider').value = s.temperatureC;
+  }
+  $('#tempState').innerHTML = s.temperatureBlocked
+    ? '<span class="badge warn">gesperrt, altes Bild bleibt</span>'
+    : '<span class="badge on">zeichnet</span>';
   $('#usb').textContent = s.usb ? 'USB trennen' : 'USB anschließen';
   $('#net').textContent = 'Internet im WLAN: ' + (s.internet ? 'an' : 'aus');
   const d = s.diag;

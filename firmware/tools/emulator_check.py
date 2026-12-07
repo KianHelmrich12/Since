@@ -5,6 +5,8 @@
 #     den Namen; Zeitraffer bis zum Geburtstag; Taste 3; Knopfzelle raus.
 #  3. Boot-Wächter: status.diag, Absturz, Absturzschleife mit Pause, Update mit Bestätigung,
 #     fehlerhaftes Update mit Rollback (gleiche Logik wie src/boot_guard.cpp).
+#  4. Temperatur: bei −5 °C kein Neuzeichnen, stündlicher neuer Versuch, Hysterese bis 2 °C,
+#     bei 20 °C wird gezeichnet; status.temperatureC (since_core/temperature.h).
 import json
 import os
 import sys
@@ -76,6 +78,33 @@ def boot_guard_checks(dev):
     check(d["bootCount"] == 1 and d["resetReason"] == "poweron", "Stromverlust setzt den Startzähler zurück")
 
 
+def temperature_checks(dev):
+    dev.temperature = -5.0
+    frames = dev.frame
+    world = dev.world
+    r = dev.wake("key1")  # Taste 2: Neuzeichnen erzwingen
+    check(not r["drawn"] and r["temperatureBlocked"] and dev.frame == frames,
+          "−5 °C: kein Neuzeichnen, altes Bild bleibt")
+    check("Temperatur" in r["log"], "Protokoll nennt die Temperatur: " + r["log"])
+    check(abs(dev.next_wake - (world + 3600)) < 2, "−5 °C: neuer Versuch in 1 h")
+    dev.advance(3600 + 5)
+    r = dev.awake_state
+    check(not r["drawn"] and r["temperatureBlocked"] and dev.frame == frames
+          and abs(dev.next_wake - (world + 7200)) < 2, "−5 °C: auch nach 1 h nicht gezeichnet, wieder 1 h")
+    dev.temperature = 1.0
+    dev.advance(3600)
+    r = dev.awake_state
+    check(not r["drawn"] and r["temperatureBlocked"] and dev.frame == frames,
+          "1 °C: Hysterese hält die Sperre (erst ab 2 °C)")
+    dev.temperature = 20.0
+    dev.advance(3600)
+    r = dev.awake_state
+    check(r["drawn"] and not r["temperatureBlocked"] and dev.frame == frames + 1,
+          "20 °C: zeichnet beim nächsten Aufwachen (vorgemerktes Neuzeichnen)")
+    check(dev.next_wake - dev.world > 3600, "20 °C: wieder normaler Weckplan")
+    shot(dev, "07-nach-frost")
+
+
 SHOT_DIR = os.environ.get("EMU_SCREENSHOT_DIR")
 
 
@@ -121,6 +150,11 @@ def main():
     st = json.loads(dev.api("getStatus")["body"])
     check(st["diag"]["resetReason"] == "deepsleep" and st["diag"]["bootCount"] == 2,
           "status.diag über die API: %s" % st["diag"])
+    check(st.get("temperatureC") == 20, "status.temperatureC über die API: %s" % st.get("temperatureC"))
+    dev.temperature = None
+    st = json.loads(dev.api("getStatus")["body"])
+    check("temperatureC" in st and st["temperatureC"] is None, "ohne Messwert: temperatureC = null")
+    dev.temperature = 20.0
     resp = dev.api("updateCheck", "{}")
     check(resp["http"] != 200 and "unsupported" in resp["body"], "updateCheck im Emulator: unsupported")
     dev.api("exitSetup")
@@ -155,6 +189,7 @@ def main():
     shot(dev, "06-uhrzeit-einstellen")
 
     boot_guard_checks(dev)
+    temperature_checks(dev)
 
     print("\n%d Fehler" % len(failures))
     sys.exit(1 if failures else 0)

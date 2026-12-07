@@ -7,7 +7,7 @@
 #
 # Der Emulator nutzt dieselbe Logik und dasselbe Rendering wie die Firmware:
 #   since_core (runCycle, callApi, handleRpc) + src/render.cpp mit den echten U8g2-Fonts.
-# Simuliert werden: Uhr (Zeitraffer), DS3231 inkl. Stromverlust, Akku (Entladung/Laden),
+# Simuliert werden: Uhr (Zeitraffer), DS3231 inkl. Stromverlust und Temperatur (Schieberegler), Akku (Entladung/Laden),
 # NVS (Datei), Tasten, Setup-Modus mit Portal (/portal/) und BLE-RPC für die App (/api/rpc),
 # Abstürze und der Boot-Wächter (status.diag, Rollback nach fehlerhaftem Update, Pause bei
 # Absturzschleifen) mit zwei simulierten OTA-Partitionen.
@@ -96,6 +96,7 @@ class Device:
         L = self.lib
         L.emu_init.argtypes = [ctypes.c_char_p]
         L.emu_set_world.argtypes = [ctypes.c_longlong, ctypes.c_int, ctypes.c_int]
+        L.emu_set_temperature.argtypes = [ctypes.c_double, ctypes.c_int]
         for fn in ("emu_wake", "emu_setup_tick", "emu_setup_info", "emu_rpc", "emu_crash",
                    "emu_install_image", "emu_diag"):
             getattr(L, fn).restype = ctypes.c_char_p
@@ -115,6 +116,7 @@ class Device:
         self.charge = CAPACITY_MAS * 0.8
         self.usb = False
         self.internet = False
+        self.temperature = 20.0      # °C am DS3231-Sensor; None = RTC liefert keinen Messwert
         self.awake_state = {}
         self.next_wake = 0
         self.frame = 0
@@ -137,6 +139,8 @@ class Device:
 
     def sync_world(self):
         self.lib.emu_set_world(int(self.world), self.mv(), 1 if self.internet else 0)
+        known = self.temperature is not None
+        self.lib.emu_set_temperature(self.temperature if known else 0.0, 1 if known else 0)
 
     def add_log(self, text):
         if text:
@@ -252,7 +256,9 @@ class Device:
                 "batteryMv": self.mv(), "batteryPercent": round(100 * self.charge / CAPACITY_MAS, 1),
                 "usb": self.usb, "internet": self.internet,
                 "nextWakeUtc": self.next_wake, "rtcUtc": s.get("rtcUtc", 0),
-                "rtcLostPower": s.get("rtcLostPower", False), "setup": info, "log": self.log[-60:],
+                "rtcLostPower": s.get("rtcLostPower", False), "setup": info,
+                "temperatureC": self.temperature,
+                "temperatureBlocked": s.get("temperatureBlocked", False), "log": self.log[-60:],
                 "diag": json.loads(self.lib.emu_diag()),
             }
 
@@ -344,6 +350,10 @@ def make_handler(dev):
                         dev.usb = q["usb"][0] == "1"
                     if "internet" in q:
                         dev.internet = q["internet"][0] == "1"
+                    if "temperature" in q:
+                        t = float(q["temperature"][0])
+                        if t == t:  # NaN verwerfen
+                            dev.temperature = max(-40.0, min(85.0, round(t * 4) / 4))  # DS3231: 0,25 °C
                     if "crash" in q:
                         dev.crash(max(1, min(10, int(q["crash"][0]))))
                     if "install" in q and q["install"][0] in ("ok", "faulty"):

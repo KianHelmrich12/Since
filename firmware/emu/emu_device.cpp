@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Virtuelles since-Gerät für den Host. Bildet den Ablauf von src/main.cpp nach und nutzt
 // dieselbe Logik (since::runCycle, since::callApi, since::handleRpc) und dasselbe Rendering
-// (src/render.cpp) wie die Firmware. Simuliert werden RTC (DS3231), Akku, NVS, Tasten,
+// (src/render.cpp) wie die Firmware. Simuliert werden RTC (DS3231, inkl. Temperatursensor), Akku, NVS, Tasten,
 // Setup-Modus, optional ein erfolgreicher NTP-Sync sowie Abstürze und zwei OTA-Partitionen für
 // den Boot-Wächter (since::onBoot/onCycleCompleted wie src/boot_guard.cpp). Echte Updates kann
 // der Emulator nicht (checkUpdate/startUpdate bleiben "unsupported").
@@ -34,6 +34,7 @@ struct World {
   Epoch realUtc = 0;   // wahre Zeit der simulierten Welt
   int batteryMv = 4000;
   bool internet = false;  // WLAN mit Internet erreichbar (NTP)
+  Temperature temperature{true, 20.0f};  // DS3231-Sensor (Umgebung im Gehäuse)
 };
 
 struct Rtc {
@@ -83,6 +84,7 @@ int g_crashesLeft = 0;  // simulierte Absturzschleife: so viele Starts stürzen 
 // RTC-Slow-Memory (überlebt Deep Sleep, nicht Stromverlust)
 uint32_t g_lastFingerprint = 0;
 BatteryLevel g_level = BatteryLevel::kOk;
+bool g_temperatureBlocked = false;
 Epoch g_nextWake = 0;
 bool g_drawnOnce = false;
 
@@ -161,6 +163,8 @@ class EmuHooks : public DeviceHooks {
     s.nowUtc = rtcNow();
     s.lastSync = g_nvs.lastSync;
     s.diag = g_diag;
+    s.temperatureKnown = g_world.temperature.known;
+    s.temperatureC = g_world.temperature.celsius;
     const Epoch idle = g_world.realUtc - g_setup.lastActivity;
     s.setupRemainingS = g_setup.active && idle < kSetupTimeoutS ? static_cast<int>(kSetupTimeoutS - idle) : 0;
     return s;
@@ -191,6 +195,7 @@ const char* result(bool drawn, const ScreenModel* m) {
   d["rtcUtc"] = rtcNow();
   d["rtcLostPower"] = g_rtc.lostPower;
   d["level"] = static_cast<int>(g_level);
+  d["temperatureBlocked"] = g_temperatureBlocked;
   if (m != nullptr) modelJson(d["screen"].to<JsonObject>(), *m);
   d["log"] = g_log;
   g_log.clear();
@@ -254,6 +259,7 @@ bool bootGuard(ResetReason reason) {
                                           : "Absturz (Panic), Neustart");
       g_lastFingerprint = 0;  // RTC_DATA_ATTR wird nach Panic neu initialisiert
       g_level = BatteryLevel::kOk;
+      g_temperatureBlocked = false;
       reason = ResetReason::kPanic;
       continue;
     }
@@ -296,7 +302,8 @@ const char* cycle(bool force, bool brownout) {
   Config cfg = loadConfig();
   bool lost = g_rtc.lostPower;
   Epoch now = rtcNow();
-  const bool critical = batteryLevel(g_world.batteryMv, g_level) == BatteryLevel::kCritical || brownout;
+  const int levelMv = batteryCompensatedMv(g_world.batteryMv, g_world.temperature);
+  const bool critical = batteryLevel(levelMv, g_level) == BatteryLevel::kCritical || brownout;
   if (!critical && isSyncDue(cfg, now, g_nvs.lastSync, g_nvs.lastTry, lost)) {
     if (g_world.internet) {
       g_rtc.offset = 0;
@@ -320,10 +327,14 @@ const char* cycle(bool force, bool brownout) {
   ci.brownout = brownout;
   ci.forceRedraw = force || !g_drawnOnce;
   ci.lastFingerprint = g_lastFingerprint;
+  ci.temperature = g_world.temperature;
+  ci.temperatureBlocked = g_temperatureBlocked;
   const CycleResult r = runCycle(ci);
   g_level = r.level;
   g_lastFingerprint = r.fingerprint;
+  g_temperatureBlocked = r.temperatureBlocked;
   if (r.draw) draw(r.model);
+  else if (r.temperatureBlocked) log("Temperatur außerhalb 0–50 °C: altes Bild bleibt, neuer Versuch in 1 h");
   else log("Text unverändert, kein Neuzeichnen");
   // Boot-Wächter wie bootGuardCycleCompleted() in main.cpp
   const CycleDecision cd = onCycleCompleted(g_boot, g_slots.image[g_slots.running], r.draw);
@@ -380,6 +391,12 @@ void emu_set_world(long long realUtc, int batteryMv, int internet) {
   g_world.internet = internet != 0;
 }
 
+// Temperatur am DS3231-Sensor; known = 0: RTC liefert keinen Messwert
+void emu_set_temperature(double celsius, int known) {
+  g_world.temperature.known = known != 0;
+  g_world.temperature.celsius = static_cast<float>(celsius);
+}
+
 // Knopfzelle raus: DS3231 verliert die Zeit und setzt OSF
 void emu_rtc_lose_power() {
   g_rtc.offset = kRtcResetEpoch - g_world.realUtc;
@@ -390,6 +407,7 @@ void emu_rtc_lose_power() {
 void emu_power_cycle() {
   g_lastFingerprint = 0;
   g_level = BatteryLevel::kOk;
+  g_temperatureBlocked = false;
   g_setup = SetupSession();
 }
 
@@ -429,6 +447,7 @@ const char* emu_crash(int times) {
   g_setup = SetupSession();
   g_lastFingerprint = 0;
   g_level = BatteryLevel::kOk;
+  g_temperatureBlocked = false;
   const bool run = bootGuard(ResetReason::kPanic);
   g_crashesLeft = 0;  // nach einer Pause läuft der nächste Start wieder normal
   if (!run) return result(false, nullptr);
@@ -450,6 +469,7 @@ const char* emu_install_image(int faulty) {
   g_setup = SetupSession();
   g_lastFingerprint = 0;
   g_level = BatteryLevel::kOk;
+  g_temperatureBlocked = false;
   if (!bootGuard(ResetReason::kSoftware)) return result(false, nullptr);
   return cycle(true, false);
 }
