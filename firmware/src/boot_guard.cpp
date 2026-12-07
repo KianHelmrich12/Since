@@ -149,6 +149,8 @@ void bootGuardOnStart() {
   if (running != nullptr && esp_ota_get_state_partition(running, &st) == ESP_OK &&
       (st == ESP_OTA_IMG_NEW || st == ESP_OTA_IMG_PENDING_VERIFY)) {
     newImage = true;
+    // pending = Bootloader wertet den Rollback-Zustand aus, new = er tut es nicht
+    Serial.printf("boot: neues Bild, idf=%s\n", st == ESP_OTA_IMG_NEW ? "new" : "pending");
     if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) {
       Serial.println("boot: Markieren als gültig fehlgeschlagen");
     }

@@ -131,6 +131,16 @@ void setup() {
   bootGuardOnStart();
   // --- Ende Boot-Wächter
   setupWatchdog();
+#if defined(SINCE_TEST_CRASH)
+  // --- Nur für die Abnahme (docs/abnahme.md, „Update & Rollback“): absichtlich defektes Bild.
+  // 1 = Panic, 2 = Hänger (Task-Watchdog nach 60 s). Nie in Releases.
+  Serial.printf("SINCE_TEST_CRASH=%d\n", SINCE_TEST_CRASH);
+  Serial.flush();
+  if (SINCE_TEST_CRASH == 2) {
+    while (true) delay(1000);
+  }
+  abort();
+#endif
   releaseWakePins();
 
   hw::railOn();
