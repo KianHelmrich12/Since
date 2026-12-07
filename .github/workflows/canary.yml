@@ -1,0 +1,80 @@
+name: Upstream-Canary
+
+# Baut wöchentlich mit den NEUESTEN Bibliotheksversionen (Pins entfernt). Bricht ein Upstream-
+# Release den Build (wie Adafruit GFX 2.0.0), entsteht ein Issue – bevor ein Upgrade nötig wird.
+# Die Release-Builds bleiben davon unberührt (exakte Pins in firmware/platformio.ini).
+on:
+  schedule:
+    - cron: "17 4 * * 1"  # montags 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  firmware-latest-libs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install "platformio==6.2.0" pillow
+      - name: Bibliotheks-Pins entfernen
+        run: python3 tools/ci/unpin_libs.py firmware/platformio.ini
+      - name: Host-Tests
+        working-directory: firmware
+        run: pio test -e native
+      - name: Firmware bauen
+        working-directory: firmware
+        run: pio run -e ee04
+      - name: Geräte-Emulator
+        working-directory: firmware
+        run: python3 tools/emulator_check.py
+      - name: Aufgelöste Versionen
+        if: always()
+        working-directory: firmware
+        run: |
+          {
+            echo "### Bibliotheken (neueste Versionen)"
+            echo '```'
+            pio pkg list -e ee04 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: firmware-latest-libs
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Issue anlegen, kommentieren oder schließen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.firmware-latest-libs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create upstream-canary --color B60205 --description "Neueste Bibliotheken brechen den Build" --force
+          open=$(gh issue list --label upstream-canary --state open --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Wieder grün mit den neuesten Bibliotheken: $RUN_URL"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue comment "$open" --body "Weiterhin rot: $RUN_URL"
+          else
+            gh issue create --label upstream-canary \
+              --title "Upstream-Canary: neueste Bibliotheken brechen den Firmware-Build" \
+              --body "Der wöchentliche Build mit entpinnten Bibliotheken ist fehlgeschlagen: $RUN_URL
+
+          Die Release-Builds sind nicht betroffen (exakte Pins). Vor einem Upgrade-PR die Ursache prüfen; Details in der Job-Zusammenfassung (aufgelöste Versionen)."
+          fi

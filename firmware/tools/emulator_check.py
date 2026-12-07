@@ -76,6 +76,18 @@ def boot_guard_checks(dev):
     check(d["bootCount"] == 1 and d["resetReason"] == "poweron", "Stromverlust setzt den Startzähler zurück")
 
 
+SHOT_DIR = os.environ.get("EMU_SCREENSHOT_DIR")
+
+
+def shot(dev, name):
+    """Speichert das aktuelle Display (echtes Firmware-Rendering) für den Review in der CI."""
+    if not SHOT_DIR or not dev.png:
+        return
+    os.makedirs(SHOT_DIR, exist_ok=True)
+    with open(os.path.join(SHOT_DIR, name + ".png"), "wb") as f:
+        f.write(dev.png)
+
+
 def main():
     so = emulator.build()
     state = os.path.join(tempfile.mkdtemp(), "nvs.json")
@@ -87,11 +99,13 @@ def main():
     check(missing == "", "Fonts enthalten alle Pflichtzeichen" + ("" if not missing else ":\n" + missing))
 
     check(dev.awake_state["screen"]["kind"] == "welcome", "Einschalten zeigt den Willkommens-Screen")
+    shot(dev, "01-willkommen")
     d = dev.diag()
     check(d["resetReason"] == "poweron" and d["bootCount"] == 1 and not d["pendingVerify"]
           and not d["rolledBack"], "diag nach dem Einschalten: %s" % d)
     r = dev.wake("key0")
     check(r["setup"] and r["screen"]["kind"] == "setup", "Taste 1 startet den Setup-Modus")
+    shot(dev, "02-einrichtung")
     info = json.loads(dev.lib.emu_setup_info())
 
     resp = dev.api("setConfig", json.dumps({"name": "Jörg", "occasion": "seit deiner Geburt",
@@ -114,6 +128,7 @@ def main():
     s = dev.awake_state
     check(not s["setup"] and s["screen"]["title"] == "Jörg", "Nach „Fertig“ zeigt das Display den Namen")
     check("·" in s["screen"]["headline"], "Kopfzeile enthält Trennpunkte: " + s["screen"]["headline"])
+    shot(dev, "03-standard")
     ratio = white_ratio(dev)
     check(0.80 < ratio < 0.995, "Bild enthält Text (Weißanteil %.3f)" % ratio)
 
@@ -126,15 +141,18 @@ def main():
     dev.advance(target - dev.world)
     s = dev.awake_state
     check("Geburtstag" in s["screen"]["banner"], "Geburtstags-Banner am 12.03.: " + s["screen"]["banner"])
+    shot(dev, "04-geburtstag")
     days = (target - now.timestamp()) / 86400
     check(dev.frame - frames <= days * 2 + 3, "höchstens ~1–2 Neuzeichnungen pro Tag (%d in %.0f Tagen)"
           % (dev.frame - frames, days))
 
     r = dev.wake("key2")
     check(r["screen"]["kind"] == "minimal", "Taste 3 wechselt auf Minimal")
+    shot(dev, "05-minimal")
     dev.lib.emu_rtc_lose_power()
     r = dev.wake("power_on")
     check(r["screen"]["kind"] == "settime", "Knopfzelle raus → „Uhrzeit einstellen“")
+    shot(dev, "06-uhrzeit-einstellen")
 
     boot_guard_checks(dev)
 

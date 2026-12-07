@@ -55,6 +55,18 @@ Ohne Hardware lässt sich fast alles mit dem Emulator und den Host-Tests prüfen
   `reuse lint` und der Link-Check.
 - Wer ein Release vorbereitet, folgt der Release-Anleitung (`docs/release.md`).
 
+## CI im Überblick
+| Workflow | Wann | Was |
+|---|---|---|
+| `ci.yml` | PRs, Push auf `main`, manuell | Firmware und App laufen nur, wenn ihr Bereich (oder `shared/`) geändert wurde. Python-Tools, REUSE, Links und actionlint laufen immer. Der Job **`ci-ok`** fasst alles zusammen. |
+| `release.yml` | Tags `v*`; Probelauf bei PRs | Release bauen, signieren und veröffentlichen (`docs/release.md`) |
+| `codeql.yml` | PRs, `main`, wöchentlich | Sicherheitsanalyse für TypeScript, Python und die Workflows |
+| `canary.yml` | montags, manuell | Firmware mit den **neuesten** Bibliotheken bauen. Bei einem Bruch entsteht ein Issue (Label `upstream-canary`). |
+
+- **Job-Zusammenfassung:** Die Firmware-Läufe zeigen Testzahl, Flash- und RAM-Nutzung. Größenbudget: Warnung ab 70 % Flash, Fehler ab 90 % Flash oder 80 % RAM.
+- **Display-Bilder:** Das Artefakt `display-screens` enthält das echte Firmware-Rendering der wichtigsten Screens, zum Prüfen von Layout-Änderungen im PR.
+- **Branch-Schutz (Repo-Owner):** Als Pflicht-Check genügt `ci-ok`, optional zusätzlich `CodeQL`.
+
 ## Lizenzen
 Mit einem Beitrag stimmst du zu, dass er unter der Lizenz des jeweiligen Teils steht:
 
