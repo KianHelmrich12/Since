@@ -11,7 +11,8 @@
 
 namespace ota {
 
-// Asynchron starten. Rückgabe: "" = gestartet, sonst Fehlercode (busy, no_wifi, low_battery).
+// Asynchron starten. Rückgabe: "" = gestartet, sonst Fehlercode (busy, no_wifi, low_battery,
+// temperature).
 // Im Setup-Modus (Soft-AP aktiv) läuft das WLAN als AP+STA, damit das Portal erreichbar bleibt.
 std::string startCheck(const since::Config& cfg);
 std::string startInstall(const since::Config& cfg, int batteryMv);

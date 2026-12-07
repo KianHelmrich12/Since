@@ -54,6 +54,7 @@ since::DeviceStatus Hooks::status() {
   s.setupRemainingS = idle >= kSetupTimeoutMs ? 0 : static_cast<int>((kSetupTimeoutMs - idle) / 1000);
   s.update = ota::status();
   s.diag = bootGuardDiag();
+  s.temperatureKnown = hw::rtcTemperature(&s.temperatureC);
   return s;
 }
 
