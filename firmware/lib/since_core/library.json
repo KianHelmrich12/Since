@@ -4,5 +4,8 @@
   "description": "Hardware-free core logic for since (time math, formatting, config validation)",
   "license": "GPL-3.0-or-later",
   "frameworks": "*",
-  "platforms": "*"
+  "platforms": "*",
+  "build": {
+    "srcFilter": ["+<*>", "-<third_party/>"]
+  }
 }

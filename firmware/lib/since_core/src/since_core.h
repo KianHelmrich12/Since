@@ -15,6 +15,7 @@
 #include "screen.h"
 #include "setup.h"
 #include "tz.h"
+#include "update.h"
 
 namespace since {
 

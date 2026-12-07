@@ -46,6 +46,7 @@
       <label>Passwort<input name="password" type="password" maxlength="63" autocomplete="new-password" placeholder=""></label>
       <label class="chk"><input type="checkbox" name="nopw"> Gespeichertes Passwort entfernen (offenes WLAN)</label>
       <label class="chk"><input type="checkbox" name="ntp"> Uhrzeit wöchentlich per Internet abgleichen</label>
+      <label class="chk"><input type="checkbox" name="autoUpdate"> Firmware-Updates dabei automatisch installieren</label>
     </fieldset>
     <label class="chk"><input type="checkbox" name="portalSecure"> Einrichtungs-WLAN mit Passwort schützen</label>
     <button type="submit" class="pri">Speichern</button>
@@ -62,6 +63,14 @@
 </section>
 <section id="more" hidden>
   <h2>Firmware-Update</h2>
+  <p>Installiert: <b id="uver">–</b></p>
+  <p id="ust">Noch nicht geprüft</p>
+  <p id="unotes"></p>
+  <progress id="uprog" max="100" value="0" hidden></progress>
+  <p class="mut">Braucht das WLAN aus den Einstellungen. Updates sind signiert und werden vor der Installation geprüft.</p>
+  <button id="ucheck">Nach Updates suchen</button>
+  <button id="uinst" class="pri" hidden>Installieren</button>
+  <h2>Firmware-Datei hochladen</h2>
   <p>Datei <code>firmware.bin</code> (oder <code>littlefs.bin</code>) auswählen.</p>
   <input type="file" id="fw" accept=".bin">
   <label class="chk"><input type="checkbox" id="fs"> Web-Oberfläche (littlefs.bin)</label>

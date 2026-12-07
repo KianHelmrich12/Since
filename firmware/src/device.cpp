@@ -8,6 +8,7 @@
 #include "battery.h"
 #include "config_store.h"
 #include "hw.h"
+#include "ota_update.h"
 #include "setup.h"
 #include "version.h"
 
@@ -50,12 +51,18 @@ since::DeviceStatus Hooks::status() {
   s.lastSync = lastSync();
   const unsigned long idle = millis() - g_setup.lastActivityMs;
   s.setupRemainingS = idle >= kSetupTimeoutMs ? 0 : static_cast<int>((kSetupTimeoutMs - idle) / 1000);
+  s.update = ota::status();
   return s;
 }
 
 void Hooks::requestRedraw() { g_setup.redrawRequested = true; }
 void Hooks::requestExitSetup() { g_setup.exitRequested = true; }
 void Hooks::touch() { g_setup.lastActivityMs = millis(); }
+
+std::string Hooks::checkUpdate() { return ota::startCheck(since::loadConfig()); }
+std::string Hooks::startUpdate() {
+  return ota::startInstall(since::loadConfig(), hw::batteryMillivolts());
+}
 
 since::Epoch lastSync() {
   Preferences p;

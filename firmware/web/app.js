@@ -33,7 +33,7 @@ function tabs() {
   document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => {
     document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll('main section').forEach((s) => (s.hidden = s.id !== b.dataset.tab));
-    if (b.dataset.tab === 'status') status();
+    if (b.dataset.tab === 'status' || b.dataset.tab === 'more') status();
   }));
 }
 
@@ -53,6 +53,7 @@ function fill(c) {
   f.ssid.value = c.wifi.ssid; f.password.value = '';
   f.password.placeholder = c.wifi.passwordSet ? '•••••• (gespeichert)' : '';
   f.ntp.checked = c.ntp; f.portalSecure.checked = c.portalSecure; f.nopw.checked = false;
+  f.autoUpdate.checked = c.autoUpdate !== false;
   syncVisibility();
 }
 
@@ -62,7 +63,8 @@ function collect() {
     event: f.date.value ? f.date.value + 'T' + (f.time.value || '00:00') : '',
     tz: f.tzp.value || f.tz.value.trim(), layout: f.layout.value, showTime: f.showTime.checked,
     update: { mode: f.mode.value, intervalMinutes: Number(f.intervalMinutes.value) || 60 },
-    wifi: { ssid: f.ssid.value }, ntp: f.ntp.checked, portalSecure: f.portalSecure.checked
+    wifi: { ssid: f.ssid.value }, ntp: f.ntp.checked, portalSecure: f.portalSecure.checked,
+    autoUpdate: f.autoUpdate.checked
   };
   if (f.password.value) c.wifi.password = f.password.value;
   else if (f.nopw.checked) c.wifi.password = '';
@@ -117,9 +119,63 @@ async function status() {
       const dd = document.createElement('dd'); dd.textContent = v;
       return [dt, dd];
     }));
+    showUpdate(s);
   } catch (e) { toast('Status nicht verfügbar', true); }
 }
 $('#reload').onclick = status;
+
+// Firmware-Update von GitHub (docs/update-protocol.md)
+const UERR = {
+  no_wifi: 'Kein WLAN eingerichtet oder nicht erreichbar', network: 'Download fehlgeschlagen',
+  bad_manifest: 'Update-Info ungültig', bad_signature: 'Signatur ungültig – Update abgelehnt',
+  wrong_product: 'Update gehört zu einem anderen Gerät',
+  too_old: 'Firmware zu alt für ein Update über WLAN – bitte per USB aktualisieren',
+  up_to_date: 'Bereits aktuell', hash_mismatch: 'Prüfsumme falsch – Update abgelehnt',
+  size_mismatch: 'Dateigröße falsch – Update abgelehnt', flash_error: 'Schreiben fehlgeschlagen',
+  low_battery: 'Akku zu schwach (mind. 40 % oder USB)', busy: 'Es läuft bereits ein Update',
+  unsupported: 'Gerät kann keine Updates', unauthorized: 'Falscher Code'
+};
+const USTATE = {
+  checking: 'Suche nach Updates …', downloading: 'Lade herunter …', verifying: 'Prüfe …',
+  installing: 'Installiere …', done: 'Installiert – Gerät startet neu'
+};
+const RUN = ['checking', 'downloading', 'verifying', 'installing'];
+let uAvail = '';
+
+function showUpdate(s) {
+  const u = s.update || {};
+  const run = RUN.includes(u.state);
+  uAvail = u.available || '';
+  $('#uver').textContent = s.fw;
+  $('#ust').textContent = USTATE[u.state] || (u.state === 'failed' ? 'Fehler: ' + (UERR[u.error] || u.error)
+    : uAvail ? 'Neue Version ' + uAvail + ' verfügbar'
+    : u.lastCheck ? 'Aktuell (geprüft ' + new Date(u.lastCheck * 1000).toLocaleString('de-DE') + ')'
+    : 'Noch nicht geprüft');
+  $('#unotes').textContent = uAvail ? u.notes || '' : '';
+  $('#uprog').hidden = !run || u.state === 'checking';
+  $('#uprog').value = u.progress || 0;
+  $('#uinst').hidden = !uAvail || run || u.state === 'done' || u.error === 'too_old';
+  $('#ucheck').disabled = run || u.state === 'done';
+  clearTimeout(showUpdate.t);
+  if (run) showUpdate.t = setTimeout(pollUpdate, 1000);
+}
+
+async function pollUpdate() {
+  try { showUpdate(await api('status')); }
+  catch (e) { showUpdate.t = setTimeout(pollUpdate, 2000); }  // Gerät beschäftigt
+}
+
+async function updateOp(path, code) {
+  try { showUpdate(await api(path, {}, code)); }
+  catch (e) { toast(UERR[e.message] || 'Fehler: ' + e.message, true); pollUpdate(); }
+}
+
+$('#ucheck').onclick = () => updateOp('update/check');
+$('#uinst').onclick = () => {
+  if (!confirm('Version ' + uAvail + ' installieren? Das Gerät startet danach neu.')) return;
+  const code = prompt('Code vom Display eingeben (6 Ziffern):');
+  if (code) updateOp('update/start', code.trim());
+};
 
 $('#ota').onclick = () => {
   const file = $('#fw').files[0];

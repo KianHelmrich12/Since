@@ -117,3 +117,9 @@ Beide Aufrufe kehren sofort zurück. Den Fortschritt fragt man über `getStatus`
 
 ## Versionsnummer
 Es gibt genau eine Quelle: das Git-Tag `vX.Y.Z`. Die CI übergibt sie als `SINCE_VERSION` an Firmware-Build (`SINCE_FW_VERSION`), App (`package.json`/`versionName`) und Manifest. Lokale Builds ohne Tag heißen `X.Y.Z-dev+<commit>`.
+
+## Firmware-Seite: Umsetzungshinweise
+Wo der Vertrag auf dem EE04 nicht wörtlich umsetzbar ist:
+- **USB erkennen:** Der Ladezustand des PMIC ist auf dem EE04 an keinem GPIO angeschlossen (`charging = -1`). Ein Update startet deshalb nur bei Akku ≥ 40 %. Ohne Akku (Spannung unter `kBatteryAbsentMv`) läuft das Gerät zwangsläufig über USB, das gilt als „USB angeschlossen“.
+- **Boot-Partition:** `Update.end()` schaltet bei der Firmware die Boot-Partition sofort um. Scheitert danach das LittleFS-Image, stellt die Firmware die laufende Partition wieder als Boot-Partition ein. Im Ergebnis gilt die Reihenfolge des Vertrags: Umgeschaltet bleibt nur, wenn alle Images geprüft und geschrieben sind.
+- **`updateCheck`:** Ist die Version aktuell, endet der Lauf mit `idle` und `available = null`. Ist ein Update vorhanden, aber `too_old`, endet er mit `failed`/`too_old`, und `available` ist gesetzt.

@@ -13,6 +13,7 @@
 #include "api.h"
 #include "config_store.h"
 #include "device.h"
+#include "ota_update.h"
 
 namespace portal {
 namespace {
@@ -82,6 +83,10 @@ void handleOtaUpload() {
       g_otaError = "unauthorized";
       return;
     }
+    if (ota::busy()) {  // Update von GitHub läuft und nutzt Update bereits
+      g_otaError = "busy";
+      return;
+    }
     const int cmd = g_server->arg("type") == "fs" ? U_SPIFFS : U_FLASH;
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, cmd)) g_otaError = Update.errorString();
   } else if (up.status == UPLOAD_FILE_WRITE) {
@@ -104,6 +109,17 @@ void routes() {
   g_server->on("/api/time", HTTP_POST, [&hooks]() { sendApi(since::callApi(hooks, "setTime", body())); });
   g_server->on("/api/status", HTTP_GET, [&hooks]() { sendApi(since::callApi(hooks, "getStatus", "{}")); });
   g_server->on("/api/redraw", HTTP_POST, [&hooks]() { sendApi(since::callApi(hooks, "redraw", "{}")); });
+  // Firmware-Update von GitHub (docs/update-protocol.md); beide kehren sofort zurück,
+  // Fortschritt über /api/status. Installieren verlangt wie OTA den Code vom Display.
+  g_server->on("/api/update/check", HTTP_POST,
+               [&hooks]() { sendApi(since::callApi(hooks, "updateCheck", "{}")); });
+  g_server->on("/api/update/start", HTTP_POST, [&hooks]() {
+    if (!authorized()) {
+      g_server->send(403, "application/json", "{\"error\":\"unauthorized\"}");
+      return;
+    }
+    sendApi(since::callApi(hooks, "updateStart", "{}"));
+  });
   g_server->on("/api/exit", HTTP_POST, [&hooks]() { sendApi(since::callApi(hooks, "exitSetup", "{}")); });
   g_server->on("/api/factory-reset", HTTP_POST, []() {
     if (!authorized()) {
@@ -204,6 +220,6 @@ void stop() {
   WiFi.mode(WIFI_OFF);
 }
 
-bool rebootRequested() { return g_reboot; }
+bool rebootRequested() { return g_reboot || ota::restartRequested(); }
 
 }  // namespace portal

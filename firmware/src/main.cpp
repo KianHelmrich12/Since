@@ -15,6 +15,7 @@
 #include "display.h"
 #include "hw.h"
 #include "ntp_sync.h"
+#include "ota_update.h"
 #include "portal.h"
 #include "since_core.h"
 #include "version.h"
@@ -181,6 +182,15 @@ void setup() {
       now = synced;
       lostPower = false;
     }
+    // --- Automatisches Firmware-Update (docs/update-protocol.md) ----------------------
+    // Nur nach erfolgreichem wöchentlichem NTP-Sync (WLAN funktioniert), wenn autoUpdate an
+    // ist. Prüft das signierte Manifest und installiert eine neuere Version; Akku-Schwelle
+    // und Fehlerbehandlung stecken in ota::runAutomatic.
+    if (synced != 0 && cfg.autoUpdate && ota::runAutomatic(cfg, mv)) {
+      Serial.println("update installed, restarting");
+      ESP.restart();
+    }
+    // --- Ende automatisches Firmware-Update -------------------------------------------
   }
 
   since::CycleInputs ci;
