@@ -2,7 +2,12 @@
 #include "display.h"
 
 #include <Arduino.h>
+// GxEPD2 verdeckt Adafruit_GFX::display() (ab Adafruit GFX 2.0 eine virtuelle Methode).
+// Das betrifft nur den Fremd-Header; -Werror bleibt für unseren Code aktiv.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverloaded-virtual"
 #include <GxEPD2_BW.h>
+#pragma GCC diagnostic pop
 #include <SPI.h>
 
 #include "board_ee04.h"
