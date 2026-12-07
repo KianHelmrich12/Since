@@ -99,6 +99,24 @@
       <p class="muted">Für den NTP-Sync (wenn im Portal WLAN + „Uhrzeit abgleichen“ gesetzt ist).</p>
     </section>
     <section class="card">
+      <h2>Diagnose &amp; Boot-Wächter</h2>
+      <dl>
+        <dt>Reset-Grund</dt><dd id="dReason"></dd>
+        <dt>Starts</dt><dd id="dCount"></dd>
+        <dt>Firmware</dt><dd id="dImage"></dd>
+        <dt>Zustand</dt><dd id="dState"></dd>
+      </dl>
+      <div class="row">
+        <button id="crash">Absturz simulieren</button>
+        <button id="crashLoop">Absturzschleife</button>
+        <button id="instOk">Update simulieren</button>
+        <button id="instBad">Fehlerhaftes Update</button>
+      </div>
+      <p class="muted">Neue Firmware ist unbestätigt, bis ein Zyklus gezeichnet hat; nach 3 Starts ohne
+        Bestätigung schaltet das Gerät zurück. Ab 3 Abstürzen in Folge pausiert es 1 h.
+        Echte Updates kann der Emulator nicht.</p>
+    </section>
+    <section class="card">
       <h2>Protokoll</h2>
       <pre id="log"></pre>
     </section>
@@ -119,6 +137,10 @@ $('#batSlider').onchange = (e) => post('/emu/control?battery=' + e.target.value)
 $('#usb').onclick = () => post('/emu/control?usb=' + (state && state.usb ? 0 : 1));
 $('#net').onclick = () => post('/emu/control?internet=' + (state && state.internet ? 0 : 1));
 $('#coin').onclick = () => post('/emu/control?coincell=remove');
+$('#crash').onclick = () => post('/emu/control?crash=1');
+$('#crashLoop').onclick = () => post('/emu/control?crash=5');
+$('#instOk').onclick = () => post('/emu/control?install=ok');
+$('#instBad').onclick = () => post('/emu/control?install=faulty');
 
 async function refresh() {
   const s = await (await fetch('/emu/state')).json();
@@ -137,6 +159,15 @@ async function refresh() {
   if (document.activeElement !== $('#batSlider')) $('#batSlider').value = Math.round(s.batteryPercent);
   $('#usb').textContent = s.usb ? 'USB trennen' : 'USB anschließen';
   $('#net').textContent = 'Internet im WLAN: ' + (s.internet ? 'an' : 'aus');
+  const d = s.diag;
+  $('#dReason').textContent = d.resetReason;
+  $('#dCount').textContent = d.bootCount + ' seit Stromverlust';
+  $('#dImage').textContent = d.image + ' (' + d.slot + ')';
+  const st = [];
+  if (d.pendingVerify) st.push('unbestätigt, Versuch ' + d.attempts + '/3');
+  if (d.rolledBack) st.push('zurückgeschaltet');
+  if (d.failStreak) st.push(d.failStreak + ' Abstürze in Folge');
+  $('#dState').textContent = st.length ? st.join(' · ') : 'bestätigt';
   $('#log').textContent = s.log.slice().reverse().map(([t, m]) => fmt(t) + '  ' + m).join('\n');
   $('#setupCard').hidden = !s.setup.active;
   if (s.setup.active && !setupShown) {

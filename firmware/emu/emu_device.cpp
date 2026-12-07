@@ -2,7 +2,9 @@
 // Virtuelles since-Gerät für den Host. Bildet den Ablauf von src/main.cpp nach und nutzt
 // dieselbe Logik (since::runCycle, since::callApi, since::handleRpc) und dasselbe Rendering
 // (src/render.cpp) wie die Firmware. Simuliert werden RTC (DS3231), Akku, NVS, Tasten,
-// Setup-Modus und optional ein erfolgreicher NTP-Sync.
+// Setup-Modus, optional ein erfolgreicher NTP-Sync sowie Abstürze und zwei OTA-Partitionen für
+// den Boot-Wächter (since::onBoot/onCycleCompleted wie src/boot_guard.cpp). Echte Updates kann
+// der Emulator nicht (checkUpdate/startUpdate bleiben "unsupported").
 //
 // C-Schnittstelle für tools/emulator.py (ctypes). Rückgaben sind JSON-Strings, gültig bis
 // zum nächsten Aufruf. Nicht threadsicher: der Aufrufer serialisiert.
@@ -16,6 +18,7 @@
 #include <sstream>
 #include <string>
 
+#include "boot.h"
 #include "render.h"
 #include "since_core.h"
 
@@ -44,6 +47,19 @@ struct Nvs {
   Epoch lastTry = 0;
 };
 
+// Zwei OTA-Partitionen. image = Kennung des Bildes (leer = keine Firmware), faulty = stürzt bei
+// jedem Start vor dem Ende des Zyklus ab.
+struct Slots {
+  int running = 0;
+  int boot = 0;  // Boot-Partition für den nächsten Start
+  std::string image[2] = {"emu-1", ""};
+  bool faulty[2] = {false, false};
+  bool newImage = false;  // ESP-IDF-Zustand NEW nach dem Umschalten
+  int counter = 1;
+};
+
+const char* slotName(int i) { return i == 1 ? "app1" : "app0"; }
+
 struct SetupSession {
   bool active = false;
   std::string ssid, password, passkey;
@@ -56,6 +72,14 @@ Rtc g_rtc;
 Nvs g_nvs;
 SetupSession g_setup;
 std::string g_statePath;
+BootState g_boot;  // NVS-Schlüssel bg* (übersteht Werksreset wie auf dem Gerät)
+Slots g_slots;
+DiagStatus g_diag;
+ResetReason g_reason = ResetReason::kPowerOn;
+// RTC_NOINIT-Speicher: Startzähler (übersteht Resets, nicht Stromverlust)
+int g_bootCount = 0;
+bool g_bootCountValid = false;
+int g_crashesLeft = 0;  // simulierte Absturzschleife: so viele Starts stürzen noch ab
 // RTC-Slow-Memory (überlebt Deep Sleep, nicht Stromverlust)
 uint32_t g_lastFingerprint = 0;
 BatteryLevel g_level = BatteryLevel::kOk;
@@ -80,6 +104,21 @@ void persist() {
   d["config"] = g_nvs.configJson;
   d["lastSync"] = g_nvs.lastSync;
   d["lastTry"] = g_nvs.lastTry;
+  JsonObject b = d["boot"].to<JsonObject>();
+  b["pending"] = g_boot.pendingVerify;
+  b["tries"] = g_boot.attempts;
+  b["slot"] = g_boot.pendingSlot;
+  b["okImage"] = g_boot.confirmedImage;
+  b["rolledBack"] = g_boot.rolledBack;
+  b["fails"] = g_boot.failStreak;
+  JsonObject sl = d["slots"].to<JsonObject>();
+  sl["running"] = g_slots.running;
+  sl["boot"] = g_slots.boot;
+  sl["counter"] = g_slots.counter;
+  for (int i = 0; i < 2; ++i) {
+    sl["image"][i] = g_slots.image[i];
+    sl["faulty"][i] = g_slots.faulty[i];
+  }
   std::ofstream f(g_statePath);
   serializeJsonPretty(d, f);
 }
@@ -121,6 +160,7 @@ class EmuHooks : public DeviceHooks {
     s.rtcLostPower = g_rtc.lostPower;
     s.nowUtc = rtcNow();
     s.lastSync = g_nvs.lastSync;
+    s.diag = g_diag;
     const Epoch idle = g_world.realUtc - g_setup.lastActivity;
     s.setupRemainingS = g_setup.active && idle < kSetupTimeoutS ? static_cast<int>(kSetupTimeoutS - idle) : 0;
     return s;
@@ -163,6 +203,63 @@ void draw(const ScreenModel& m) {
   render::draw(g_canvas, m);
   g_drawnOnce = true;
   log("Display neu gezeichnet (" + m.title + ")");
+}
+
+// Ein Start der Firmware bis vor den Zyklus, wie bootGuardOnStart(). Rückgabe true, wenn der
+// Zyklus laufen soll; false bei Pause (Absturzschleife).
+bool bootGuard(ResetReason reason) {
+  for (int guard = 0; guard < 16; ++guard) {
+    const bool switched = g_slots.running != g_slots.boot;
+    g_slots.running = g_slots.boot;
+    if (reason == ResetReason::kPowerOn) g_bootCountValid = false;
+    const int other = 1 - g_slots.running;
+    BootContext ctx;
+    ctx.reason = reason;
+    ctx.runningSlot = slotName(g_slots.running);
+    ctx.runningImage = g_slots.image[g_slots.running];
+    ctx.previousAvailable = !g_slots.image[other].empty();
+    ctx.previousImage = g_slots.image[other];
+    ctx.newImageBoot = switched && g_slots.newImage;
+    ctx.volatileValid = g_bootCountValid;
+    ctx.previousBootCount = g_bootCount;
+    g_slots.newImage = false;
+    const BootDecision d = onBoot(g_boot, ctx);
+    g_reason = reason;
+    g_boot = d.next;
+    g_bootCount = d.bootCount;
+    g_bootCountValid = true;
+    g_diag = d.diag;
+    persist();
+    std::string line = std::string("Start: ") + resetReasonName(reason) + ", " + ctx.runningSlot +
+                       " (" + ctx.runningImage + ")";
+    if (d.attemptCounted) line += ", unbestätigt, Versuch " + std::to_string(g_boot.attempts);
+    log(line);
+    if (d.action == BootAction::kRollBack) {
+      log(std::string("Boot-Wächter: nicht bestätigt nach ") + std::to_string(kMaxBootAttempts) +
+          " Starts, Rollback auf " + slotName(other));
+      g_slots.boot = other;
+      g_slots.newImage = true;
+      reason = ResetReason::kSoftware;
+      continue;
+    }
+    if (d.rollbackUnavailable) log("Boot-Wächter: Rollback fällig, aber keine Vorversion");
+    if (d.action == BootAction::kBackoff) {
+      log("Boot-Wächter: Absturzschleife, Pause " + std::to_string(kCrashBackoffS / 60) + " min");
+      g_nextWake = g_world.realUtc + kCrashBackoffS;
+      return false;
+    }
+    if (g_slots.faulty[g_slots.running] || g_crashesLeft > 0) {
+      if (g_crashesLeft > 0) --g_crashesLeft;
+      log(g_slots.faulty[g_slots.running] ? "Absturz (fehlerhafte Firmware), Neustart"
+                                          : "Absturz (Panic), Neustart");
+      g_lastFingerprint = 0;  // RTC_DATA_ATTR wird nach Panic neu initialisiert
+      g_level = BatteryLevel::kOk;
+      reason = ResetReason::kPanic;
+      continue;
+    }
+    return true;
+  }
+  return false;
 }
 
 std::string randomDigits() {
@@ -228,6 +325,12 @@ const char* cycle(bool force, bool brownout) {
   g_lastFingerprint = r.fingerprint;
   if (r.draw) draw(r.model);
   else log("Text unverändert, kein Neuzeichnen");
+  // Boot-Wächter wie bootGuardCycleCompleted() in main.cpp
+  const CycleDecision cd = onCycleCompleted(g_boot, g_slots.image[g_slots.running], r.draw);
+  if (cd.markValid) log("Boot-Wächter: neue Firmware bestätigt");
+  g_boot = cd.next;
+  g_diag = diagFor(g_boot, g_reason, g_bootCount);
+  if (cd.persist) persist();
   // nextWake ist RTC-Zeit; in Weltzeit umrechnen
   g_nextWake = r.nextWakeUtc - g_rtc.offset;
   return result(r.draw, &r.model);
@@ -250,6 +353,23 @@ void emu_init(const char* statePath) {
       g_nvs.configJson = d["config"] | "";
       g_nvs.lastSync = d["lastSync"] | 0;
       g_nvs.lastTry = d["lastTry"] | 0;
+      JsonObject b = d["boot"];
+      g_boot.pendingVerify = b["pending"] | false;
+      g_boot.attempts = b["tries"] | 0;
+      g_boot.pendingSlot = b["slot"] | "";
+      g_boot.confirmedImage = b["okImage"] | "";
+      g_boot.rolledBack = b["rolledBack"] | false;
+      g_boot.failStreak = b["fails"] | 0;
+      JsonObject sl = d["slots"];
+      if (!sl.isNull()) {
+        g_slots.running = (sl["running"] | 0) == 1 ? 1 : 0;
+        g_slots.boot = (sl["boot"] | 0) == 1 ? 1 : 0;
+        g_slots.counter = sl["counter"] | 1;
+        for (int i = 0; i < 2; ++i) {
+          g_slots.image[i] = sl["image"][i] | "";
+          g_slots.faulty[i] = sl["faulty"][i] | false;
+        }
+      }
     }
   }
 }
@@ -279,6 +399,10 @@ const char* emu_wake(const char* reasonC) {
   log("Aufwachen: " + reason);
   if (g_setup.active) return result(false, nullptr);  // im Setup reagiert die Firmware nicht
   if (reason == "power_on") emu_power_cycle();
+  const ResetReason rr = reason == "power_on"   ? ResetReason::kPowerOn
+                         : reason == "brownout" ? ResetReason::kBrownout
+                                                : ResetReason::kDeepSleep;
+  if (!bootGuard(rr)) return result(false, nullptr);
   if (reason == "key0_hold") {
     g_nvs = Nvs();
     persist();
@@ -294,6 +418,56 @@ const char* emu_wake(const char* reasonC) {
     log(std::string("Layout: ") + layoutName(c.layout));
   }
   return cycle(reason == "power_on" || reason == "key1", reason == "brownout");
+}
+
+// Absturz simulieren: Panic → Neustart. Danach läuft der Start wie nach einem echten Panic
+// (Boot-Wächter zählt, Zyklus mit Neuzeichnen, da der Weckgrund „Einschalten“ ist).
+// times > 1: Absturzschleife, auch die nächsten times-1 Starts stürzen ab.
+const char* emu_crash(int times) {
+  log("Absturz (Panic), Neustart");
+  g_crashesLeft = times > 1 ? times - 1 : 0;
+  g_setup = SetupSession();
+  g_lastFingerprint = 0;
+  g_level = BatteryLevel::kOk;
+  const bool run = bootGuard(ResetReason::kPanic);
+  g_crashesLeft = 0;  // nach einer Pause läuft der nächste Start wieder normal
+  if (!run) return result(false, nullptr);
+  return cycle(true, false);
+}
+
+// Update simulieren: neues Bild in die andere Partition, als unbestätigt markieren
+// (bootGuardMarkPendingAfterInstall) und neu starten. faulty: das Bild stürzt bei jedem Start ab.
+const char* emu_install_image(int faulty) {
+  const int target = 1 - g_slots.running;
+  g_slots.image[target] = "emu-" + std::to_string(++g_slots.counter);
+  g_slots.faulty[target] = faulty != 0;
+  g_slots.boot = target;
+  g_slots.newImage = true;
+  g_boot = onInstalled(g_boot, slotName(target));
+  persist();
+  log(std::string("Update installiert: ") + g_slots.image[target] + " in " + slotName(target) +
+      (faulty ? " (fehlerhaft)" : "") + ", Neustart");
+  g_setup = SetupSession();
+  g_lastFingerprint = 0;
+  g_level = BatteryLevel::kOk;
+  if (!bootGuard(ResetReason::kSoftware)) return result(false, nullptr);
+  return cycle(true, false);
+}
+
+// Boot-Wächter-Zustand: status.diag plus interne Felder für Anzeige und Tests
+const char* emu_diag() {
+  JsonDocument d;
+  d["resetReason"] = g_diag.resetReason;
+  d["bootCount"] = g_diag.bootCount;
+  d["rolledBack"] = g_diag.rolledBack;
+  d["pendingVerify"] = g_diag.pendingVerify;
+  d["attempts"] = g_boot.attempts;
+  d["failStreak"] = g_boot.failStreak;
+  d["slot"] = slotName(g_slots.running);
+  d["image"] = g_slots.image[g_slots.running];
+  g_out.clear();
+  serializeJson(d, g_out);
+  return g_out.c_str();
 }
 
 // Regelmäßig im Setup-Modus aufrufen: beendet ihn bei „Fertig“, Timeout oder Obergrenze.
