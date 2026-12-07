@@ -5,6 +5,14 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 ### Added
+- CI: Änderungserkennung (Firmware/App nur bei Bedarf), Pflicht-Check `ci-ok`, Timeouts, Job-Zusammenfassung mit Größenbudget, Display-Bilder als Artefakt, actionlint.
+- Wöchentlicher Upstream-Canary (neueste Bibliotheken, automatisches Issue) und CodeQL.
+
+### Changed
+- CI läuft bei Push nur noch auf `main`; PR-Branches werden über ihren PR geprüft (keine Doppelläufe). PlatformIO-Version gepinnt.
+- Firmware baut auch mit Adafruit GFX 2.0 (Warnung des GxEPD2-Headers gezielt unterdrückt).
+
+### Added
 - **Firmware-Updates über das Netz (OTA) von GitHub:**
   - signiertes Update-Manifest (Ed25519, Monocypher)
   - HTTPS mit CA-Bundle, Prüfung von SHA-256 und Größe, Akku-Grenze 40 %

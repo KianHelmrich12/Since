@@ -81,6 +81,7 @@ Der native Test-Env braucht einen Host-C++-Compiler (gcc oder clang) im PATH.
 Release-Werkzeuge (Repo-Root, siehe docs/release.md):
 ```sh
 python3 -m unittest discover -s tools/release -p 'test_*.py'
+python3 -m unittest discover -s tools/ci -p 'test_*.py'   # CI-Hilfsskripte
 python3 tools/release/make_manifest.py --help    # signiertes Update-Manifest
 python3 tools/release/verify_manifest.py --help  # Manifest/Binaries prüfen
 SINCE_VERSION=1.2.3 pio run -e ee04              # Version sonst aus git describe
