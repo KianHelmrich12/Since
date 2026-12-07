@@ -2,11 +2,14 @@
 // Wählt die Transportschicht: auf dem Handy (Capacitor nativ) Bluetooth LE, im Browser das
 // simulierte Gerät. Überschreiben mit ?transport=mock|ble|emu oder localStorage "since.transport".
 // Für emu: ?emu=http://localhost:8080 (Adresse von firmware/tools/emulator.py).
+// Fehlgeschlagene Updates im simulierten Gerät: ?mockUpdateError=network (Code aus
+// docs/update-protocol.md).
 
 import { Provider } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
 
 import { applyJson, defaultConfig } from '../config/config';
+import { UPDATE_ERROR_CODES, UpdateErrorCode } from '../protocol/protocol';
 import { BleTransport } from './ble-transport';
 import { DEVICE_TRANSPORT, DeviceTransport } from './device-transport';
 import { EmuTransport } from './emu-transport';
@@ -32,6 +35,15 @@ function readOverride(): string | null {
   }
 }
 
+function mockUpdateError(): UpdateErrorCode | undefined {
+  try {
+    const code = new URLSearchParams(globalThis.location?.search ?? '').get('mockUpdateError');
+    return UPDATE_ERROR_CODES.find((c) => c === code);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Beispielgerät für den Browser: schon eingerichtet, damit alle Seiten etwas zeigen. */
 export function demoMockTransport(): MockTransport {
   const config =
@@ -46,7 +58,15 @@ export function demoMockTransport(): MockTransport {
     ).config ?? defaultConfig();
   return new MockTransport({
     devices: [
-      new MockDevice({ name: 'since-AB12', config }),
+      new MockDevice({
+        name: 'since-AB12',
+        config,
+        update: {
+          version: '9.9.9',
+          notes: 'Simuliertes Update: schnellere Anzeige nach dem Aufwachen, neue Schriftart.',
+        },
+        updateError: mockUpdateError(),
+      }),
       new MockDevice({ name: 'since-7F03' }),
     ],
   });

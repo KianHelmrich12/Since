@@ -60,6 +60,7 @@ const FORM_KEYS: readonly FormKey[] = [
   'password',
   'ntp',
   'portalSecure',
+  'autoUpdate',
 ];
 
 @Component({

@@ -25,3 +25,9 @@
   margin: 0;
   max-width: var(--measure);
 }
+
+/* Fortschritt eines Firmware-Updates: Text über dem Balken (z-meter aus zenit-ui). */
+.app-progress {
+  display: grid;
+  gap: var(--space-2);
+}

@@ -99,6 +99,9 @@ describe('MockDevice', () => {
         'rtcLostPower',
         'rtcOk',
         'setupRemainingS',
+        // docs/update-protocol.md
+        'update',
+        'diag',
       ].sort(),
     );
   });
