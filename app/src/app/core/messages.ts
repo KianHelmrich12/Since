@@ -79,6 +79,8 @@ export const UPDATE_ERROR_TEXT: Record<UpdateErrorCode, string> = {
     'Das Gerät konnte das Update nicht speichern. Es läuft mit der bisherigen Firmware weiter. Versuche es erneut oder aktualisiere per USB-Kabel.',
   low_battery:
     'Der Akku ist zu schwach für ein Update. Lade das Gerät auf mindestens 40 % oder schließe USB an.',
+  temperature:
+    'Das Gerät ist zu kalt oder zu warm für ein Update. Bring es an einen Ort mit 0 bis 45 °C, warte etwa eine Viertelstunde und versuche es erneut.',
   busy: 'Es läuft bereits ein Update. Warte, bis es fertig ist.',
   unsupported: 'Dieses Gerät unterstützt keine Updates.',
 };

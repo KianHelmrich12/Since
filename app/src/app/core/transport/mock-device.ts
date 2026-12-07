@@ -13,6 +13,8 @@ import {
   PROTOCOL_VERSION,
   UpdateErrorCode,
   UpdateState,
+  UPDATE_MAX_C,
+  UPDATE_MIN_C,
   UpdateStatus,
 } from '../protocol/protocol';
 import { compareSemver } from '../update/version';
@@ -28,6 +30,8 @@ export interface MockDeviceOptions {
   setupTimeoutS?: number;
   batteryPercent?: number;
   charging?: boolean | null;
+  /** Temperatur am DS3231 in °C, null = keine RTC. Default 21,5 °C. */
+  temperatureC?: number | null;
   /** Neuere Firmware im simulierten Manifest. Ohne gibt es nie ein Update. */
   update?: { version: string; notes?: string };
   /** Lässt Prüfung oder Installation mit diesem Code scheitern, in der passenden Phase. */
@@ -86,6 +90,7 @@ export class MockDevice {
   redrawRequested = false;
   batteryPercent: number;
   charging: boolean | null;
+  temperatureC: number | null;
   updateOffer: { version: string; notes?: string } | undefined;
   updateError: UpdateErrorCode | undefined;
   readonly updateStepMs: number;
@@ -125,6 +130,7 @@ export class MockDevice {
     this.lastActivityMs = this.now();
     this.batteryPercent = options.batteryPercent ?? 78;
     this.charging = options.charging === undefined ? false : options.charging;
+    this.temperatureC = options.temperatureC === undefined ? 21.5 : options.temperatureC;
     this.updateOffer = options.update;
     this.updateError = options.updateError;
     this.updateSupported = options.updateSupported ?? true;
@@ -233,6 +239,8 @@ export class MockDevice {
     if (this.job) return 'busy';
     if (this.config.wifiSsid === '') return 'no_wifi';
     if (this.batteryPercent < 40 && this.charging !== true) return 'low_battery';
+    const t = this.temperatureC;
+    if (t !== null && (t < UPDATE_MIN_C || t > UPDATE_MAX_C)) return 'temperature';
     const failsEarly = this.updateError && failurePhase(this.updateError) === 'checking';
     if (!failsEarly && this.offeredVersion() === null) return 'up_to_date';
     this.job = { kind: 'install', startedMs: this.now() };
@@ -260,6 +268,7 @@ export class MockDevice {
       setupRemainingS: Math.max(0, this.setupTimeoutS - elapsedS),
       update: this.updateStatus(),
       diag: { ...this.diag },
+      temperatureC: this.temperatureC,
     };
   }
 

@@ -54,6 +54,7 @@ export type UpdateErrorCode =
   | 'size_mismatch'
   | 'flash_error'
   | 'low_battery'
+  | 'temperature'
   | 'busy'
   | 'unsupported';
 
@@ -69,6 +70,7 @@ export const UPDATE_ERROR_CODES: readonly UpdateErrorCode[] = [
   'size_mismatch',
   'flash_error',
   'low_battery',
+  'temperature',
   'busy',
   'unsupported',
 ];
@@ -114,7 +116,18 @@ export interface DeviceStatus {
   update?: UpdateStatus;
   /** fehlt bei Firmware vor dem Update-Protokoll */
   diag?: DiagStatus;
+  /**
+   * Temperatur des DS3231-Sensors im Gehäuse in °C (0,25 °C Auflösung), null ohne RTC.
+   * Fehlt bei Firmware vor der Temperaturprüfung.
+   */
+  temperatureC?: number | null;
 }
+
+/** Temperaturgrenzen der Firmware (since_core/temperature.h, docs/ble-protocol.md) */
+export const DISPLAY_MIN_C = 0;
+export const DISPLAY_MAX_C = 50;
+export const UPDATE_MIN_C = 0;
+export const UPDATE_MAX_C = 45;
 
 /** Parameter und Antwortdaten je `op`. */
 export interface OpMap {

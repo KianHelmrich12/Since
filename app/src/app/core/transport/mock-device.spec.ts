@@ -102,6 +102,8 @@ describe('MockDevice', () => {
         // docs/update-protocol.md
         'update',
         'diag',
+        // docs/ble-protocol.md, Temperatur des DS3231
+        'temperatureC',
       ].sort(),
     );
   });
