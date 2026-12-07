@@ -51,3 +51,30 @@ etwa 1 mAh/Tag.
 |---|---|---|---|---|---|
 | | | Deep Sleep | | | |
 | | | Refresh (Peak / Dauer) | | | |
+
+## Fehlerfälle
+Was die Firmware tut, damit Abstürze, Unterspannung und fehlerhafte Updates den Akku nicht leeren
+(Logik in `since_core/boot.*`, Anbindung in `src/boot_guard.*`, getestet in `test/test_boot`
+und `tools/emulator_check.py`).
+
+| Fall | Erkennung | Reaktion |
+|---|---|---|
+| Hänger (WLAN, Display, I²C) | Task-Watchdog, 60 s | Panic → Neustart, zählt als Absturz |
+| Einzelner Absturz (Panic, Watchdog) | Reset-Grund | normaler Neustart mit Neuzeichnen |
+| Absturzschleife | 3 Abstürze in Folge ohne abgeschlossenen Zyklus | **1 h Deep Sleep** vor jedem weiteren Versuch; Tasten wecken weiterhin (eine klemmende Taste wird ausgenommen) |
+| Unterspannung (Brownout) | Reset-Grund `brownout` | zählt zur Absturzserie, aber keine Pause: der Zyklus zeichnet nicht, kein NTP, Schlaf im Takt „Akku kritisch“ |
+| Neue Firmware stürzt ab | 3 Starts ohne Bestätigung | Rollback auf die vorherige OTA-Partition (`diag.rolledBack`) |
+| Neue Firmware stürzt schon vor `setup()` ab | ESP-IDF-Bootloader (`PENDING_VERIFY`) | Bootloader schaltet beim nächsten Start selbst zurück |
+| Rollback fällig, aber keine Vorversion | anderer Slot leer oder ungültig | Firmware bleibt, `diag.pendingVerify` bleibt `true`, die Pause bei Absturzschleifen greift |
+
+Eine Absturzserie endet mit dem ersten abgeschlossenen Weckzyklus oder durch Trennen des Akkus.
+Neue Firmware bekommt ihre 3 Starts ohne Pause, damit der Rollback schnell greift.
+
+**Strombedarf im schlimmsten Fall:** Ohne Pause hielte eine Absturzschleife das Gerät dauerhaft
+wach (~40 mA, mit WLAN mehr); ein 2000-mAh-Akku wäre nach etwa 2 Tagen leer. Mit Pause bleibt
+ein Startversuch pro Stunde von höchstens 60 s (Watchdog), im Mittel also unter 0,7 mA. Kurze
+Abstürze kosten nur einige mAs pro Stunde.
+
+**Flash-Schreibzugriffe:** Der Boot-Wächter schreibt den NVS nur bei Zustandswechseln (Update
+installiert, bestätigt, Rollback, Beginn und Ende einer Absturzserie), nie im Normalbetrieb. Der
+Startzähler für `diag.bootCount` liegt im RTC-Speicher. Am Ruhestrom ändert sich nichts.
