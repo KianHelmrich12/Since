@@ -154,7 +154,7 @@ def refresh_checks(so):
           "Teilfenster deckt nur geänderte Zeilen ab (größtes %d px²)" % max(w * h for x, y, w, h in rects))
     check(dev.refresh_stats.get("mismatches") == 0,
           "keine veralteten Pixel außerhalb der Teilfenster (%s)" % dev.refresh_stats)
-    shot(dev, "07-teil-refresh")
+    shot(dev, "09-teil-refresh")
     r = dev.wake("key1")
     check(dev.refreshes[-1][1] == "full" and dev.refreshes[-1][2] == "forced", "Taste 2: Voll-Refresh")
 
