@@ -14,6 +14,7 @@
 #include "config_store.h"
 #include "device.h"
 #include "ota_update.h"
+#include "setup.h"
 
 namespace portal {
 namespace {
@@ -22,7 +23,10 @@ WebServer* g_server = nullptr;
 DNSServer* g_dns = nullptr;
 bool g_reboot = false;
 bool g_fsOk = false;
-String g_otaError;
+constexpr const char* kNoFile = "no_file";
+String g_otaError = kNoFile;  // leer nur nach einem vollständigen, geprüften Upload
+bool g_uploadFs = false;  // laufender Upload schreibt LittleFS
+since::CodeGuard g_codeGuard;
 
 const IPAddress kIp(192, 168, 4, 1);
 const IPAddress kMask(255, 255, 255, 0);
@@ -69,16 +73,24 @@ bool serveStatic(String path) {
 // OTA und Werksreset verlangen den Code vom Display (Header X-Setup-Code). So reicht es
 // nicht, im (ggf. offenen) Setup-WLAN zu sein oder eine fremde Webseite offen zu haben.
 bool authorized() {
-  const String code = g_server->header("X-Setup-Code");
-  return !device::setup().passkey.empty() && code == device::setup().passkey.c_str();
+  const bool wasLocked = g_codeGuard.locked();
+  const bool ok = g_codeGuard.check(device::setup().passkey, g_server->header("X-Setup-Code").c_str());
+  if (!wasLocked && g_codeGuard.locked()) {
+    Serial.println("portal: zu viele falsche Codes, gesperrt bis zum naechsten Setup");
+  }
+  return ok;
 }
 
 void handleOtaUpload() {
+  // Der WebServer ruft diesen Handler auch für Bodys ohne multipart/form-data auf. Dann gibt es
+  // kein Upload-Objekt, und upload() würde einen Nullzeiger dereferenzieren.
+  if (!g_server->header("Content-Type").startsWith("multipart/")) return;
   HTTPUpload& up = g_server->upload();
   device::hooks().touch();
   esp_task_wdt_reset();  // ein Upload läuft komplett in einem handleClient()-Aufruf
   if (up.status == UPLOAD_FILE_START) {
     g_otaError = "";
+    g_uploadFs = false;
     if (!authorized()) {
       g_otaError = "unauthorized";
       return;
@@ -87,8 +99,15 @@ void handleOtaUpload() {
       g_otaError = "busy";
       return;
     }
-    const int cmd = g_server->arg("type") == "fs" ? U_SPIFFS : U_FLASH;
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN, cmd)) g_otaError = Update.errorString();
+    g_uploadFs = g_server->arg("type") == "fs";
+    if (g_uploadFs) {  // nicht unter dem eingehängten Dateisystem schreiben
+      ota::forgetFsImage();
+      if (g_fsOk) LittleFS.end();
+      g_fsOk = false;
+    }
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN, g_uploadFs ? U_SPIFFS : U_FLASH)) {
+      g_otaError = Update.errorString();
+    }
   } else if (up.status == UPLOAD_FILE_WRITE) {
     if (g_otaError.isEmpty() && Update.isRunning() && Update.write(up.buf, up.currentSize) != up.currentSize)
       g_otaError = Update.errorString();
@@ -97,6 +116,10 @@ void handleOtaUpload() {
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     Update.abort();
     g_otaError = "aborted";
+  }
+  const bool finished = up.status == UPLOAD_FILE_END || up.status == UPLOAD_FILE_ABORTED;
+  if (finished && g_uploadFs && !g_otaError.isEmpty()) {
+    g_fsOk = LittleFS.begin(false);  // evtl. noch unversehrt: Web-UI weiter ausliefern
   }
 }
 
@@ -146,8 +169,9 @@ void routes() {
           g_reboot = true;
         } else {
           String msg = "{\"error\":\"ota_failed\",\"detail\":\"" + g_otaError + "\"}";
-          g_server->send(500, "application/json", msg);
+          g_server->send(g_otaError == kNoFile ? 400 : 500, "application/json", msg);
         }
+        g_otaError = kNoFile;  // eine Anfrage ohne Datei darf nie als Erfolg zählen
       },
       handleOtaUpload);
   // Captive-Portal-Erkennung von Android, iOS, Windows
@@ -187,13 +211,14 @@ bool start() {
   const char* pw = st.password.empty() ? nullptr : st.password.c_str();
   if (!WiFi.softAP(st.name.c_str(), pw, 6, 0, 2)) return false;
 
+  g_codeGuard.reset();
   g_fsOk = LittleFS.begin(false);
   g_dns = new DNSServer();
   g_dns->setErrorReplyCode(DNSReplyCode::NoError);
   g_dns->start(53, "*", kIp);
   g_server = new WebServer(80);
-  const char* headers[] = {"X-Setup-Code"};
-  g_server->collectHeaders(headers, 1);
+  const char* headers[] = {"X-Setup-Code", "Content-Type"};
+  g_server->collectHeaders(headers, 2);
   routes();
   g_server->begin();
   return true;

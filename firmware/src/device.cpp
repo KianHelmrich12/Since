@@ -51,7 +51,7 @@ since::DeviceStatus Hooks::status() {
   s.nowUtc = hw::rtcNow();
   s.lastSync = lastSync();
   const unsigned long idle = millis() - g_setup.lastActivityMs;
-  s.setupRemainingS = idle >= kSetupTimeoutMs ? 0 : static_cast<int>((kSetupTimeoutMs - idle) / 1000);
+  s.setupRemainingS = idle >= since::kSetupTimeoutMs ? 0 : static_cast<int>((since::kSetupTimeoutMs - idle) / 1000);
   s.update = ota::status();
   s.diag = bootGuardDiag();
   s.temperatureKnown = hw::rtcTemperature(&s.temperatureC);

@@ -314,12 +314,12 @@ export class MockDevice {
       }
       case 'setTime': {
         const epoch = r['epoch'];
-        // Wie die Firmware (since_core/api.cpp): Ganzzahl 2024-01-01 … 2100-01-01, sonst bad_request
+        // Wie die Firmware (since_core/api.cpp): Ganzzahl ab 2024-01-01, vor 2100-01-01, sonst bad_request
         if (
           typeof epoch !== 'number' ||
           !Number.isInteger(epoch) ||
           epoch < 1704067200 ||
-          epoch > 4102444800
+          epoch >= 4102444800
         ) {
           return fail('bad_request');
         }

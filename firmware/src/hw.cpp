@@ -6,8 +6,10 @@
 #include <Wire.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
+#include <esp_task_wdt.h>
 
 #include "board_ee04.h"
+#include "wake.h"
 
 namespace hw {
 namespace {
@@ -40,6 +42,19 @@ bool writeReg(uint8_t reg, uint8_t value) {
 
 // Fallback-Timer: wacht etwas nach dem RTC-Alarm auf, falls INT nicht verdrahtet ist.
 constexpr since::Epoch kTimerFallbackS = 60;
+
+// Klemmende Taster (since_core/wake.h)
+constexpr unsigned long kKeyReleaseMs = 5000;  // so lange auf das Loslassen warten
+RTC_DATA_ATTR uint64_t g_stuckKeys = 0;
+uint64_t g_heldAtStart = 0;
+
+uint64_t keysLow() {
+  uint64_t low = 0;
+  for (int pin : {board::kKey0, board::kKey1, board::kKey2}) {
+    if (digitalRead(pin) == LOW) low |= 1ULL << pin;
+  }
+  return low;
+}
 
 }  // namespace
 
@@ -143,7 +158,34 @@ WakeReason wakeReason() {
   }
 }
 
+void noteHeldKeys() {
+  g_heldAtStart = keysLow();
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
+    g_heldAtStart |= esp_sleep_get_ext1_wakeup_status() & board::kKeyMask;
+  }
+}
+
 void deepSleepUntil(since::Epoch nowUtc, since::Epoch wakeUtc) {
+  // Wird die Weck-Taste noch gehalten, kurz auf das Loslassen warten. Danach gilt sie als
+  // klemmend und weckt nicht, sonst liefe das Gerät bis zum leeren Akku in Dauerschleife.
+  const unsigned long waitStart = millis();
+  while ((keysLow() & g_heldAtStart & ~g_stuckKeys) != 0 && millis() - waitStart < kKeyReleaseMs) {
+    esp_task_wdt_reset();
+    delay(20);
+  }
+  since::WakeKeysInputs wi;
+  wi.keys = board::kKeyMask;
+  wi.low = keysLow();
+  wi.heldAtStart = g_heldAtStart;
+  wi.stuckBefore = g_stuckKeys;
+  const since::WakeKeys keys = since::selectWakeKeys(wi);
+  g_stuckKeys = keys.stuck;
+  if (keys.stuck != 0) {
+    Serial.printf("sleep: Taste klemmt (Maske 0x%llx), weckt vorerst nicht\n",
+                  static_cast<unsigned long long>(keys.stuck));
+    if (wakeUtc > nowUtc + since::kStuckKeyRetryS) wakeUtc = nowUtc + since::kStuckKeyRetryS;
+  }
+
   if (wakeUtc <= nowUtc) wakeUtc = nowUtc + 60;
   const bool alarmSet = rtcSetAlarm(wakeUtc);
   railOff();  // DS3231 läuft weiter auf der Knopfzelle (BBSQW gesetzt)
@@ -157,13 +199,13 @@ void deepSleepUntil(since::Epoch nowUtc, since::Epoch wakeUtc) {
 
   // Hängt INT dauerhaft auf LOW (Alarm nicht quittierbar, Pull-up fehlt), würde ext1 sofort
   // wieder wecken und den Akku leeren → RTC-Pin dann ausnehmen, Timer übernimmt.
-  uint64_t mask = board::kWakeMask;
+  uint64_t mask = keys.wake | board::kRtcIntMask;
   delay(2);
   if (rtc_gpio_get_level(static_cast<gpio_num_t>(board::kRtcInt)) == 0) {
-    mask &= ~(1ULL << board::kRtcInt);
+    mask &= ~board::kRtcIntMask;
   }
-  esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
-  const bool rtcWake = alarmSet && (mask & (1ULL << board::kRtcInt)) != 0;
+  if (mask != 0) esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  const bool rtcWake = alarmSet && (mask & board::kRtcIntMask) != 0;
   const since::Epoch delta = wakeUtc - nowUtc + (rtcWake ? kTimerFallbackS : 0);
   esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(delta) * 1000000ULL);
   Serial.flush();

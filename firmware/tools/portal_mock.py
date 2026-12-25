@@ -28,7 +28,7 @@ STATE = {
 }
 MOCK_UPDATE = os.environ.get("MOCK_UPDATE", "")
 NEW_FW = "1.2.3"
-INSTALL_ERRORS = ("low_battery", "hash_mismatch", "size_mismatch", "flash_error", "network")
+INSTALL_ERRORS = ("low_battery", "temperature", "hash_mismatch", "size_mismatch", "flash_error", "network")
 
 
 def update_status():
@@ -106,6 +106,7 @@ class Handler(BaseHTTPRequestHandler):
             "fw": STATE["fw"], "name": "since-AB12", "batteryMv": 3912, "batteryPercent": 66,
             "charging": None, "rtcOk": True, "rtcLostPower": False,
             "nowUtc": int(time.time()) + STATE["offset"], "lastSync": 0, "setupRemainingS": 540,
+            "temperatureC": 21.25,
             "update": dict(update_status()),
             "diag": {"resetReason": "poweron", "bootCount": 1, "rolledBack": False,
                      "pendingVerify": False},

@@ -79,6 +79,7 @@ Akzeptanz: Tests + APK-Build grün. **MANUELL PRÜFEN**: Auf einem Android-Handy
 - [x] NTP-Sync wöchentlich, falls WLAN konfiguriert (kurz verbinden, dann WLAN aus)
 - [x] RTC-„Lost Power“-Flag → Hinweis „Uhrzeit einstellen“
 - [x] Watchdog, Brownout-Handling, Werksreset per 10 s langem Tastendruck
+- [x] Klemmende Taste, Setup-Ende und Stromausfall während eines Updates, Sperre bei falschen Codes (**MANUELL PRÜFEN**: docs/abnahme.md, „Robustheit“)
 
 ## Phase 8 – Gehäuse
 - [x] OpenSCAD, parametrisch (Displaygröße, Akku-/Board-Maße, Wandstärke)

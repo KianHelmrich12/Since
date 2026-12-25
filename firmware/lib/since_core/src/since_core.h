@@ -19,6 +19,7 @@
 #include "temperature.h"
 #include "tz.h"
 #include "update.h"
+#include "wake.h"
 
 namespace since {
 

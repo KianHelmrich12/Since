@@ -95,7 +95,11 @@ describe('MockDevice', () => {
       ok: false,
       error: 'bad_request',
     });
-    // außerhalb 2024–2100, wie die Firmware
+    // außerhalb 2024–2099, wie die Firmware (die DS3231 zählt nur bis 2099)
+    expect(d.handle('{"id":6,"op":"setTime","epoch":4102444800}')).toMatchObject({
+      ok: false,
+      error: 'bad_request',
+    });
     expect(d.handle('{"id":5,"op":"setTime","epoch":5}')).toMatchObject({
       ok: false,
       error: 'bad_request',

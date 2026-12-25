@@ -30,7 +30,9 @@ int batteryMillivolts();    // Mittelwert, ADC-Teiler kurz eingeschaltet
 // --- Schlaf
 enum class WakeReason { kPowerOn, kTimer, kRtcAlarm, kKey0, kKey1, kKey2, kBrownout, kOther };
 WakeReason wakeReason();
+void noteHeldKeys();         // nach dem Aufwachen, Taster-Pins müssen Eingänge sein
 // Tief schlafen bis wakeUtc (RTC-Alarm) bzw. Fallback-Timer, Taster wecken immer.
+// Eine Taste, die seit noteHeldKeys() klemmt, weckt nicht (since_core/wake.h).
 [[noreturn]] void deepSleepUntil(since::Epoch nowUtc, since::Epoch wakeUtc);
 
 }  // namespace hw

@@ -103,8 +103,17 @@ void runSetup(since::Config& cfg, int mv, since::BatteryLevel level) {
   Serial.printf("setup: %s portal=%d ble=%d\n", st.name.c_str(), portalOk, bleOk);
 
   const unsigned long setupStart = millis();
-  while (!st.exitRequested && millis() - st.lastActivityMs < device::kSetupTimeoutMs &&
-         millis() - setupStart < device::kSetupMaxMs) {
+  // Ein laufendes Update wird nicht abgebrochen: „Fertig“ und Timeouts warten darauf.
+  auto shouldEnd = [&]() {
+    since::SetupProgress p;
+    p.exitRequested = st.exitRequested;
+    p.updateBusy = ota::busy();  // zuerst lesen: der Task meldet den Neustart, bevor er fertig ist
+    p.restartPending = portal::rebootRequested();
+    p.idleMs = millis() - st.lastActivityMs;
+    p.totalMs = millis() - setupStart;
+    return since::setupShouldEnd(p);
+  };
+  while (!shouldEnd()) {
     esp_task_wdt_reset();
     portal::loop();
     ble::loop();
@@ -154,6 +163,7 @@ void setup() {
   abort();
 #endif
   releaseWakePins();
+  hw::noteHeldKeys();
 
   hw::railOn();
   hw::rtcBegin();

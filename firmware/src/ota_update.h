@@ -23,6 +23,9 @@ bool runAutomatic(const since::Config& cfg, int batteryMv);
 
 since::UpdateStatus status();
 bool busy();
+// Vor jedem Überschreiben von LittleFS aufrufen: Der gemerkte Hash gilt dann nicht mehr, das
+// nächste Update lädt das Image neu (auch nach Abbruch oder manuellem Upload).
+void forgetFsImage();
 bool restartRequested();  // Update fertig installiert (state "done")
 
 }  // namespace ota

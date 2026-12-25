@@ -20,6 +20,7 @@ Portal mit „Fertig“. Außerhalb des Setup-Modus sind Funk und BLE aus, damit
 
 ## Sicherheit
 - **Kopplung:** LE Secure Connections mit Passkey Entry. Das Gerät zeigt einen zufälligen sechsstelligen Passkey auf dem E-Paper (Setup-Screen), das Handy fragt ihn im System-Dialog ab.
+- **Fehlversuche:** Nach 5 fehlgeschlagenen Kopplungen sendet das Gerät keine Advertisements mehr, bis der Setup-Modus neu gestartet wird. Der Passkey gilt für den ganzen Setup-Modus, unbegrenzte Versuche würden ihn nach und nach verraten. Das Portal läuft weiter.
 - **Zugriff:** Auf `rx` und `tx` geht nur eine verschlüsselte, authentifizierte Verbindung. Der erste Zugriff löst die Kopplung aus.
 - **Nicht über BLE:** Werksreset und Firmware-Update. Beides geht nur am Gerät bzw. im Portal. Im Portal verlangen beide denselben sechsstelligen Code im Header `X-Setup-Code`.
 

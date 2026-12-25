@@ -97,6 +97,7 @@ und `tools/emulator_check.py`).
 | Hänger (WLAN, Display, I²C) | Task-Watchdog, 60 s | Panic → Neustart, zählt als Absturz |
 | Einzelner Absturz (Panic, Watchdog) | Reset-Grund | normaler Neustart mit Neuzeichnen |
 | Absturzschleife | 3 Abstürze in Folge ohne abgeschlossenen Zyklus | **1 h Deep Sleep** vor jedem weiteren Versuch; Tasten wecken weiterhin (eine klemmende Taste wird ausgenommen) |
+| Klemmende Taste | seit dem Aufwachen durchgehend gedrückt, auch 5 s nach Ende des Zyklus | Die Taste weckt nicht mehr, das Gerät prüft stündlich, ob sie wieder frei ist (`since_core/wake.*`). Vorher weckte sie sofort wieder und leerte den Akku |
 | Unterspannung (Brownout) | Reset-Grund `brownout` | zählt zur Absturzserie, aber keine Pause: der Zyklus zeichnet nicht, kein NTP, Schlaf im Takt „Akku kritisch“ |
 | Neue Firmware stürzt ab | 3 Starts ohne Bestätigung | Rollback auf die vorherige OTA-Partition (`diag.rolledBack`) |
 | Neue Firmware stürzt schon vor `setup()` ab | ESP-IDF-Bootloader (`PENDING_VERIFY`) | Bootloader schaltet beim nächsten Start selbst zurück |

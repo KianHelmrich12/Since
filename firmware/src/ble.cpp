@@ -25,18 +25,32 @@ std::mutex g_mutex;
 std::deque<std::string> g_pending;  // vollständige Anfragen
 uint16_t g_conn = BLE_HS_CONN_HANDLE_NONE;  // aktuelle Verbindung (eine zur Zeit)
 
+// Der Passkey bleibt für den ganzen Setup-Modus gleich. Jeder fehlgeschlagene Kopplungsversuch
+// verrät einem Angreifer bis zu ein Bit davon, daher nach wenigen Fehlversuchen kein BLE mehr.
+constexpr int kMaxAuthFailures = 5;
+int g_authFailures = 0;
+
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, NimBLEConnInfo& info) override {
     g_conn = info.getConnHandle();
+    {  // Anfragen der vorigen Verbindung nicht an die neue beantworten
+      std::lock_guard<std::mutex> lock(g_mutex);
+      g_pending.clear();
+    }
     device::hooks().touch();
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
     g_conn = BLE_HS_CONN_HANDLE_NONE;
-    NimBLEDevice::startAdvertising();
+    if (g_authFailures < kMaxAuthFailures) {
+      NimBLEDevice::startAdvertising();
+    } else {
+      Serial.println("ble: zu viele fehlgeschlagene Kopplungen, aus bis zum naechsten Setup");
+    }
   }
   uint32_t onPassKeyDisplay() override { return device::setup().passkeyNumeric; }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
     if (!info.isEncrypted() || !info.isAuthenticated()) {
+      ++g_authFailures;
       NimBLEDevice::getServer()->disconnect(info.getConnHandle());
     }
   }
@@ -79,6 +93,7 @@ void send(const std::string& msg) {
 
 bool start() {
   auto& st = device::setup();
+  g_authFailures = 0;
   NimBLEDevice::init(st.name);
   NimBLEDevice::setMTU(247);
   NimBLEDevice::setPower(3);  // dBm, Setup ist in Reichweite

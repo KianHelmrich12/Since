@@ -51,4 +51,20 @@ std::string wifiQrPayload(const std::string& ssid, const std::string& password) 
   return "WIFI:T:WPA;S:" + escapeQr(ssid) + ";P:" + escapeQr(password) + ";;";
 }
 
+bool setupShouldEnd(const SetupProgress& p) {
+  if (p.restartPending) return false;  // der Aufrufer startet gleich neu
+  if (p.updateBusy) return p.totalMs >= kSetupUpdateMaxMs;
+  return p.exitRequested || p.idleMs >= kSetupTimeoutMs || p.totalMs >= kSetupMaxMs;
+}
+
+bool CodeGuard::check(const std::string& expected, const std::string& given) {
+  if (expected.empty() || given.empty() || locked()) return false;
+  if (given == expected) {
+    failures_ = 0;
+    return true;
+  }
+  ++failures_;
+  return false;
+}
+
 }  // namespace since
