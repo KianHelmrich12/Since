@@ -31,8 +31,7 @@ using namespace since;
 namespace {
 
 constexpr Epoch kRtcResetEpoch = 946684800;  // DS3231 nach Stromverlust: 2000-01-01
-constexpr Epoch kSetupTimeoutS = 10 * 60;
-constexpr Epoch kSetupMaxS = 30 * 60;
+constexpr Epoch kSetupTimeoutS = kSetupTimeoutMs / 1000;
 
 struct World {
   Epoch realUtc = 0;   // wahre Zeit der simulierten Welt
@@ -575,9 +574,11 @@ const char* emu_setup_tick() {
   if (!g_setup.active) return result(false, nullptr);
   const Epoch idle = g_world.realUtc - g_setup.lastActivity;
   const Epoch total = g_world.realUtc - g_setup.start;
-  if (!g_setup.exitRequested && idle < kSetupTimeoutS && total < kSetupMaxS) {
-    return result(false, nullptr);
-  }
+  SetupProgress p;  // gleiche Regel wie runSetup() in main.cpp; Updates sind nicht emuliert
+  p.exitRequested = g_setup.exitRequested;
+  p.idleMs = static_cast<uint32_t>(idle * 1000);
+  p.totalMs = static_cast<uint32_t>(total * 1000);
+  if (!setupShouldEnd(p)) return result(false, nullptr);
   log(g_setup.exitRequested ? "Setup beendet (Fertig)" : "Setup beendet (Timeout)");
   g_setup = SetupSession();
   return cycle(true, false);

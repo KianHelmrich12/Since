@@ -119,6 +119,22 @@ static void test_sync_due() {
   TEST_ASSERT_TRUE(isSyncDue(c, now, now - kSyncIntervalS - 10, now - 3600, true));
 }
 
+static void test_sync_after_clock_set_back() {
+  // Uhr war falsch gestellt (Zukunft), danach korrigiert: die gemerkten Zeiten sperren nicht.
+  Config c = defaultConfig();
+  c.ntp = true;
+  c.wifiSsid = "Netz";
+  const Epoch now = 1795000000;
+  const Epoch future = now + 4LL * 365 * 86400;
+  TEST_ASSERT_TRUE(isSyncDue(c, now, 0, future, false));
+  TEST_ASSERT_TRUE(isSyncDue(c, now, future, future, false));
+  // letzter Sync noch vor kurzem, nur der Fehlversuch liegt in der Zukunft
+  TEST_ASSERT_FALSE(isSyncDue(c, now, now - 3600, future, false));
+  // Fehlversuch nach der Korrektur: wieder 24 h warten, nicht bei jedem Aufwachen funken
+  TEST_ASSERT_FALSE(isSyncDue(c, now, future, now - 3600, false));
+  TEST_ASSERT_TRUE(isSyncDue(c, now, future, now - kSyncRetryS, false));
+}
+
 // --- Bildschirm
 static ScreenInputs inputs(const Config& c, Epoch now) {
   ScreenInputs in;
@@ -214,6 +230,73 @@ static void test_random_credentials() {
   TEST_ASSERT_EQUAL_UINT32(42, num);
 }
 
+// --- Ende des Setup-Modus
+static void test_setup_should_end() {
+  SetupProgress p;
+  TEST_ASSERT_FALSE(setupShouldEnd(p));
+  p.idleMs = kSetupTimeoutMs - 1;
+  TEST_ASSERT_FALSE(setupShouldEnd(p));
+  p.idleMs = kSetupTimeoutMs;
+  TEST_ASSERT_TRUE(setupShouldEnd(p));
+  p = SetupProgress();
+  p.totalMs = kSetupMaxMs;
+  TEST_ASSERT_TRUE(setupShouldEnd(p));
+  p = SetupProgress();
+  p.exitRequested = true;
+  TEST_ASSERT_TRUE(setupShouldEnd(p));
+}
+
+static void test_setup_waits_for_update() {
+  SetupProgress p;
+  p.exitRequested = true;
+  p.updateBusy = true;
+  p.idleMs = kSetupTimeoutMs;
+  p.totalMs = kSetupMaxMs;
+  TEST_ASSERT_FALSE(setupShouldEnd(p));  // laufendes Update nicht abbrechen
+  p.totalMs = kSetupUpdateMaxMs;
+  TEST_ASSERT_TRUE(setupShouldEnd(p));  // hängendes Update hält das Gerät nicht ewig wach
+  p.updateBusy = false;
+  p.restartPending = true;
+  TEST_ASSERT_FALSE(setupShouldEnd(p));  // Neustart statt Schlaf
+}
+
+static void test_code_guard() {
+  CodeGuard g;
+  TEST_ASSERT_TRUE(g.check("012345", "012345"));
+  TEST_ASSERT_FALSE(g.check("", ""));  // kein Setup-Code gesetzt
+  for (int i = 0; i < 100; ++i) TEST_ASSERT_FALSE(g.check("012345", ""));
+  TEST_ASSERT_FALSE(g.locked());  // fehlender Code zählt nicht
+  for (int i = 0; i < CodeGuard::kMaxFailures - 1; ++i) TEST_ASSERT_FALSE(g.check("012345", "999999"));
+  TEST_ASSERT_TRUE(g.check("012345", "012345"));  // richtiger Code setzt den Zähler zurück
+  for (int i = 0; i < CodeGuard::kMaxFailures; ++i) TEST_ASSERT_FALSE(g.check("012345", "999999"));
+  TEST_ASSERT_TRUE(g.locked());
+  TEST_ASSERT_FALSE(g.check("012345", "012345"));
+  g.reset();
+  TEST_ASSERT_TRUE(g.check("012345", "012345"));
+}
+
+// --- Weck-Tasten
+static void test_wake_keys() {
+  WakeKeysInputs in;
+  in.keys = 0b101100;
+  WakeKeys r = selectWakeKeys(in);
+  TEST_ASSERT_EQUAL_UINT64(0b101100, r.wake);
+  TEST_ASSERT_EQUAL_UINT64(0, r.stuck);
+  in.low = 0b000100;  // erst während des Zyklus gedrückt: weckt sofort wieder
+  TEST_ASSERT_EQUAL_UINT64(0b101100, selectWakeKeys(in).wake);
+  in.heldAtStart = 0b000100;  // seit dem Aufwachen gedrückt: klemmt
+  r = selectWakeKeys(in);
+  TEST_ASSERT_EQUAL_UINT64(0b101000, r.wake);
+  TEST_ASSERT_EQUAL_UINT64(0b000100, r.stuck);
+  in.heldAtStart = 0;  // nächster Zyklus (Timer), Taste klemmt noch
+  in.stuckBefore = r.stuck;
+  TEST_ASSERT_EQUAL_UINT64(0b101000, selectWakeKeys(in).wake);
+  in.low = 0;  // wieder frei
+  r = selectWakeKeys(in);
+  TEST_ASSERT_EQUAL_UINT64(0b101100, r.wake);
+  TEST_ASSERT_EQUAL_UINT64(0, r.stuck);
+}
+
 // --- Framing
 static void test_framing_roundtrip() {
   std::string msg;
@@ -302,6 +385,7 @@ int main(int, char**) {
   RUN_TEST(test_wake_over_dst_change);
   RUN_TEST(test_wake_event_time_in_dst_gap);
   RUN_TEST(test_sync_due);
+  RUN_TEST(test_sync_after_clock_set_back);
   RUN_TEST(test_screen_standard);
   RUN_TEST(test_screen_birthday_and_minimal);
   RUN_TEST(test_screen_countdown);
@@ -309,6 +393,10 @@ int main(int, char**) {
   RUN_TEST(test_screen_fingerprint);
   RUN_TEST(test_device_name_and_qr);
   RUN_TEST(test_random_credentials);
+  RUN_TEST(test_setup_should_end);
+  RUN_TEST(test_setup_waits_for_update);
+  RUN_TEST(test_code_guard);
+  RUN_TEST(test_wake_keys);
   RUN_TEST(test_framing_roundtrip);
   RUN_TEST(test_framing_errors);
   RUN_TEST(test_cycle_draws_only_on_change);
