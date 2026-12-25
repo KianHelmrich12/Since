@@ -70,9 +70,12 @@ Epoch nextWakeUtc(const Config& cfg, Epoch nowUtc, bool batteryCritical) {
 bool isSyncDue(const Config& cfg, Epoch nowUtc, Epoch lastSyncUtc, Epoch lastAttemptUtc,
                bool rtcLostPower) {
   if (!cfg.ntp || cfg.wifiSsid.empty()) return false;
-  if (lastAttemptUtc > lastSyncUtc && nowUtc - lastAttemptUtc < kSyncRetryS && !rtcLostPower)
-    return false;
-  if (rtcLostPower || lastSyncUtc == 0) return true;
+  if (rtcLostPower) return true;
+  // Wurde die Uhr zurückgestellt, liegen gemerkte Zeiten in der Zukunft. Sie sagen dann nichts
+  // aus und dürfen den Sync nicht bis dahin sperren.
+  const bool lastFailed = lastAttemptUtc != lastSyncUtc && lastAttemptUtc <= nowUtc;
+  if (lastFailed && nowUtc - lastAttemptUtc < kSyncRetryS) return false;
+  if (lastSyncUtc == 0 || lastSyncUtc > nowUtc) return true;
   return nowUtc - lastSyncUtc >= kSyncIntervalS;
 }
 

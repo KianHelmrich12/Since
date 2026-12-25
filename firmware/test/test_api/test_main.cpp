@@ -95,6 +95,10 @@ static void test_set_time() {
   TEST_ASSERT_EQUAL_INT64(1795000000, dev->time);
   TEST_ASSERT_EQUAL_STRING("bad_request", callApi(*dev, "setTime", "{\"epoch\":5}").error.c_str());
   TEST_ASSERT_EQUAL_STRING("bad_request", callApi(*dev, "setTime", "{}").error.c_str());
+  // Die DS3231 zählt nur bis 2099-12-31T23:59:59
+  TEST_ASSERT_TRUE(callApi(*dev, "setTime", "{\"epoch\":4102444799}").ok);
+  TEST_ASSERT_EQUAL_STRING("bad_request",
+                           callApi(*dev, "setTime", "{\"epoch\":4102444800}").error.c_str());
 }
 
 static void test_unknown_op() {

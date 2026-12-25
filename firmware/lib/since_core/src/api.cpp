@@ -6,7 +6,7 @@
 namespace since {
 namespace {
 
-// Gültiger Bereich für gesetzte Zeit: 2024-01-01 … 2100-01-01
+// Gültiger Bereich für gesetzte Zeit: ab 2024-01-01, vor 2100-01-01 (die DS3231 zählt nur bis 2099)
 constexpr Epoch kMinEpoch = 1704067200;
 constexpr Epoch kMaxEpoch = 4102444800;
 
@@ -124,7 +124,7 @@ ApiResponse callApi(DeviceHooks& dev, const std::string& op, const std::string& 
       return error("bad_request");
     }
     const Epoch epoch = doc["epoch"].as<int64_t>();
-    if (epoch < kMinEpoch || epoch > kMaxEpoch) return error("bad_request");
+    if (epoch < kMinEpoch || epoch >= kMaxEpoch) return error("bad_request");
     if (!dev.setTime(epoch)) return error("rtc_error");
     dev.requestRedraw();
     JsonDocument out;
