@@ -37,10 +37,12 @@ Im Umfang:
 - **Release-Pipeline:** alles, was dazu führen könnte, dass ein fremdes oder verändertes
   Manifest gültig signiert wird.
 - **Webportal (Hotspot):** WPA2-Hotspot mit zufälligem Passwort vom Display (`portalSecure`),
-  Firmware-Update und Werksreset nur mit dem sechsstelligen Code vom Display (`X-Setup-Code`),
+  Firmware-Update und Werksreset nur mit dem sechsstelligen Code vom Display (`X-Setup-Code`,
+  nach 10 falschen Codes gesperrt bis zum nächsten Setup-Modus),
   Eingabevalidierung der API.
 - **Bluetooth LE:** Kopplung per LE Secure Connections mit Passkey vom Display; Zugriff nur
-  verschlüsselt und authentifiziert; Werksreset und Update gehen nicht über BLE.
+  verschlüsselt und authentifiziert; nach 5 fehlgeschlagenen Kopplungen ist BLE bis zum
+  nächsten Setup-Modus aus; Werksreset und Update gehen nicht über BLE.
   Vertrag: [docs/ble-protocol.md](docs/ble-protocol.md).
 - **Android-App:** Umgang mit Gerätedaten und dem Update-Hinweis (`app/latest.json`).
 - **Repository:** versehentlich eingecheckte Secrets.
@@ -50,7 +52,8 @@ Bewusst außerhalb des Bedrohungsmodells:
   flashen und den Flash auslesen (Secure Boot und Flash-Verschlüsselung des ESP32-S3 sind nicht
   aktiviert). Die Anwesenheit am Display ist der Vertrauensanker von Portal und BLE.
 - Funk außerhalb des Setup-Modus: Im Normalbetrieb sind WLAN-Hotspot und BLE aus. Der
-  Setup-Modus endet nach 10 min ohne Aktivität, spätestens nach 30 min.
+  Setup-Modus endet nach 10 min ohne Aktivität, spätestens nach 30 min (während eines
+  Updates nach 45 min).
 - Die Test-Schlüssel und -Vektoren in `shared/fixtures/update/` sind absichtlich öffentlich und
   gelten nie für echte Releases.
 

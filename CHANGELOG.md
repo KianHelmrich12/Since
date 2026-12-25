@@ -22,7 +22,19 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 - Emulator: Temperatur-Regler, Anzeige von Teil- und Voll-Refresh, englische Prüfung.
 
 ### Fixed
+- Eine klemmende Taste weckt das Gerät nicht mehr in Dauerschleife, bis der Akku leer ist.
+- „Fertig“ oder ein Timeout im Setup-Modus bricht ein laufendes Update nicht mehr ab.
+- Ein Stromausfall beim Schreiben der Web-UI hinterlässt keine neue Firmware mit kaputtem Portal: Umgeschaltet wird erst, wenn beide Images fertig sind.
+- Nach einem manuellen oder abgebrochenen Upload von `littlefs.bin` lädt das nächste Update die Web-UI neu.
+- NTP-Sync ist nicht mehr gesperrt, wenn die Uhr falsch in der Zukunft stand und korrigiert wurde.
+- Portal: verständliche Meldung, wenn es für ein Update zu kalt oder zu warm ist, und Temperatur im Status.
+- `setTime` lehnt den 1.1.2100 ab, den die DS3231 nicht darstellen kann.
 - Temperatur der DS3231 wird mit Vorzeichen gelesen. RTClib liefert negative Werte als ca. 250 °C.
+
+### Security
+- `POST /api/ota` ohne Datei löste ohne Code einen Neustart aus, ohne `multipart/form-data` einen Absturz. Beides wird jetzt abgelehnt.
+- Der Code vom Display lässt sich nicht mehr durchprobieren: Sperre nach 10 falschen Codes im Portal und nach 5 fehlgeschlagenen Kopplungen über BLE.
+- App: Build-Abhängigkeiten mit bekannten Schwachstellen aktualisiert (nur Lockfile).
 
 ### Added
 - CI: Änderungserkennung (Firmware/App nur bei Bedarf), Pflicht-Check `ci-ok`, Timeouts, Job-Zusammenfassung mit Größenbudget, Display-Bilder als Artefakt, actionlint.

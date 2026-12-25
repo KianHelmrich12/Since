@@ -59,6 +59,15 @@ pio run -e ee04 -t upload          # Ausgangszustand: gute Firmware per USB
 - [ ] **Rollback ohne Vorversion:** Mit `good.bin` (USB, liegt in app0) `panic.bin` per Portal installieren (landet in app1). Sofort danach app0 löschen: `esptool.py --chip esp32s3 erase_region 0x10000 0x640000` (Offsets aus `default_16MB.csv`). Nach dem 3. Start erscheint `boot: Rollback fällig, aber keine Vorversion`, `diag.pendingVerify` bleibt `true`, und es greift die Pause aus dem vorigen Punkt. Wiederherstellung per USB.
 - [ ] **Bootloader-Netz:** Beim ersten Start nach einem Update per Portal meldet die serielle Ausgabe `boot: neues Bild, idf=pending`. Dann hat der ESP-IDF-Bootloader den Rollback-Zustand gesetzt und schaltet bei einem Absturz vor `setup()` selbst zurück. Steht dort `idf=new`, wertet der Bootloader den Zustand nicht aus: Das Software-Netz (3 Starts) funktioniert trotzdem, das Bootloader-Netz aber nicht. In diesem Fall melden.
 
+## Robustheit
+Alle Punkte **MANUELL PRÜFEN**, serielle Ausgabe mitlesen.
+- [ ] **Klemmende Taste:** Taste 2 drücken und halten. Nach dem Neuzeichnen erscheint nach etwa 5 s `sleep: Taste klemmt …`, das Gerät schläft und zeichnet nicht in Dauerschleife. Loslassen: spätestens nach 1 h weckt die Taste wieder, die anderen beiden Tasten wecken die ganze Zeit.
+- [ ] **„Fertig“ während eines Updates:** Update starten und sofort „Fertig“ drücken. Der Setup-Modus bleibt an, bis das Update installiert ist, danach startet das Gerät neu.
+- [ ] **Stromausfall beim Schreiben der Web-UI:** Update mit neuem `littlefs.bin` starten und den Strom trennen, sobald der Fortschritt nach der Firmware weiterläuft. Danach startet die alte Firmware, und ein erneutes Update installiert beide Images.
+- [ ] **Falscher Code:** Im Portal zehnmal einen falschen Code eingeben. Danach wird auch der richtige abgelehnt, nach einem neuen Setup-Modus gilt der neue Code.
+- [ ] **Upload ohne Datei:** `curl -X POST http://192.168.4.1/api/ota` und dasselbe mit `-H 'Content-Type: text/plain' -d x` melden HTTP 400. Das Gerät startet nicht neu.
+- [ ] **Falscher Passkey:** Fünfmal mit falschem Passkey koppeln. Danach ist das Gerät in der App nicht mehr zu finden, das Portal funktioniert weiter.
+
 ## Temperatur
 Der Temperatursensor der DS3231 steuert Display-Schutz, Akku-Korrektur und Update-Sperre
 (Regeln: `since_core/temperature.h`, [ble-protocol.md](ble-protocol.md) unter „Status-Objekt“).
