@@ -113,6 +113,7 @@ async function status() {
       ['Akku', s.batteryMv ? s.batteryPercent + ' % (' + (s.batteryMv / 1000).toFixed(2) + ' V)' : 'kein Akku'],
       ['Firmware', s.fw],
       ['Uhr', s.rtcOk ? (s.rtcLostPower ? 'Zeit verloren – bitte einstellen' : new Date(s.nowUtc * 1000).toLocaleString('de-DE')) : 'nicht gefunden'],
+      ['Temperatur', s.temperatureC == null ? 'unbekannt' : s.temperatureC.toLocaleString('de-DE') + ' °C'],
       ['Letzter Zeit-Sync', s.lastSync ? new Date(s.lastSync * 1000).toLocaleString('de-DE') : 'nie'],
       ['Einrichtung endet in', Math.ceil(s.setupRemainingS / 60) + ' min']
     ];
@@ -134,7 +135,8 @@ const UERR = {
   too_old: 'Firmware zu alt für ein Update über WLAN – bitte per USB aktualisieren',
   up_to_date: 'Bereits aktuell', hash_mismatch: 'Prüfsumme falsch – Update abgelehnt',
   size_mismatch: 'Dateigröße falsch – Update abgelehnt', flash_error: 'Schreiben fehlgeschlagen',
-  low_battery: 'Akku zu schwach (mind. 40 % oder USB)', busy: 'Es läuft bereits ein Update',
+  low_battery: 'Akku zu schwach (mind. 40 % oder USB)',
+  temperature: 'Zu kalt oder zu warm für ein Update (0 bis 45 °C)', busy: 'Es läuft bereits ein Update',
   unsupported: 'Gerät kann keine Updates', unauthorized: 'Falscher Code'
 };
 const USTATE = {
