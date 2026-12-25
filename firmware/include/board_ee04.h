@@ -51,8 +51,8 @@ constexpr int kRtcInt = 8;  // D9
 // --- Sonstiges --------------------------------------------------------------------- [S3+]
 constexpr int kUserLed = 21;  // auf dem XIAO-Modul (Polarität: nicht verifiziert)
 
-// Weckmaske für ext1 (ANY_LOW): drei Taster + RTC-Alarm
-constexpr uint64_t kWakeMask =
-    (1ULL << kKey0) | (1ULL << kKey1) | (1ULL << kKey2) | (1ULL << kRtcInt);
+// Weckquellen für ext1 (ANY_LOW): drei Taster + RTC-Alarm
+constexpr uint64_t kKeyMask = (1ULL << kKey0) | (1ULL << kKey1) | (1ULL << kKey2);
+constexpr uint64_t kRtcIntMask = 1ULL << kRtcInt;
 
 }  // namespace board
