@@ -277,14 +277,20 @@ void install(const since::UpdateManifest& m) {
   std::string err = writeImage(m.firmware, U_FLASH, &done, total);
   if (!err.empty()) return fail(err);
   if (needFs) {
+    // Update.end() hat schon auf die neue Firmware umgeschaltet. Zurück, bis LittleFS fertig
+    // ist: Fällt jetzt der Strom aus, startet die alte Firmware und holt beim nächsten Mal
+    // beides erneut. Die neue hielte sich für aktuell und ließe die Web-UI kaputt.
+    const esp_partition_t* updated = esp_ota_get_boot_partition();
+    if (updated == nullptr ||
+        esp_ota_set_boot_partition(esp_ota_get_running_partition()) != ESP_OK) {
+      return fail("flash_error");
+    }
+    forgetFsImage();
     LittleFS.end();  // Portal liefert währenddessen keine Dateien mehr; Neustart folgt
     err = writeImage(m.littlefs, U_SPIFFS, &done, total);
-    if (!err.empty()) {
-      // Alte Firmware bleibt aktiv; beim nächsten Versuch kommen beide Images erneut.
-      esp_ota_set_boot_partition(esp_ota_get_running_partition());
-      return fail(err);
-    }
+    if (!err.empty()) return fail(err);
     storeFsSha(m.littlefs.sha256);
+    if (esp_ota_set_boot_partition(updated) != ESP_OK) return fail("flash_error");
   }
   // Neues Image als unbestätigt markieren: bestätigt sich erst nach einem vollständigen
   // Weckzyklus, sonst Rollback nach 3 Starts (boot_guard, docs/update-protocol.md).
@@ -396,6 +402,7 @@ since::UpdateStatus status() {
 }
 
 bool busy() { return g_busy; }
+void forgetFsImage() { storeFsSha(""); }
 bool restartRequested() { return g_restart; }
 
 }  // namespace ota
